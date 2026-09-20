@@ -53,6 +53,40 @@ function getListParam(value) {
   return (Array.isArray(value) ? value : String(value).split(',')).map((item) => item.trim()).filter(Boolean);
 }
 
+const attributeFields = ['colors', 'subjects', 'moods', 'tags'];
+
+function normalizeAttributeValues(value, field) {
+  if (value === undefined) return undefined;
+  let values = value;
+  if (typeof values === 'string') {
+    try {
+      const parsed = JSON.parse(values);
+      values = Array.isArray(parsed) ? parsed : values.split(',');
+    } catch (error) {
+      values = values.split(',');
+    }
+  }
+  if (!Array.isArray(values)) return values;
+  const seen = new Set();
+  return values.reduce((result, item) => {
+    const displayValue = String(item).trim();
+    const normalizedValue = (field === 'tags' ? displayValue.toLowerCase() : displayValue).toLowerCase();
+    if (displayValue && !seen.has(normalizedValue)) {
+      seen.add(normalizedValue);
+      result.push(field === 'tags' ? displayValue.toLowerCase() : displayValue);
+    }
+    return result;
+  }, []);
+}
+
+function normalizeProductAttributes(body) {
+  attributeFields.forEach((field) => {
+    const values = normalizeAttributeValues(body[field], field);
+    if (values !== undefined) body[field] = values;
+  });
+  return body;
+}
+
 // GET /api/products/facets - public filter values from the catalogue
 router.get('/facets', async (req, res, next) => {
   try {
@@ -64,6 +98,10 @@ router.get('/facets', async (req, res, next) => {
           artistId: 1,
           artistName: 1,
           medium: 1,
+          style: 1,
+          colors: 1,
+          subjects: 1,
+          moods: 1,
           tags: 1,
           availability: { $cond: [{ $gt: ['$stockQuantity', 0] }, 'available', 'sold-out'] },
           sizes: { $ifNull: ['$variants.size', []] },
@@ -75,6 +113,10 @@ router.get('/facets', async (req, res, next) => {
           categories: { $addToSet: '$category' },
           artists: { $addToSet: { id: '$artistId', name: '$artistName' } },
           mediums: { $addToSet: '$medium' },
+          styles: { $addToSet: '$style' },
+          colors: { $addToSet: '$colors' },
+          subjects: { $addToSet: '$subjects' },
+          moods: { $addToSet: '$moods' },
           tags: { $addToSet: '$tags' },
           sizes: { $addToSet: '$sizes' },
           availability: { $addToSet: '$availability' },
@@ -97,6 +139,10 @@ router.get('/facets', async (req, res, next) => {
       categories: uniqueValues(result.categories || []),
       artists,
       mediums: uniqueValues(result.mediums || []),
+      styles: uniqueValues(result.styles || []),
+      colors: uniqueValues(result.colors || []),
+      subjects: uniqueValues(result.subjects || []),
+      moods: uniqueValues(result.moods || []),
       sizes: uniqueValues(result.sizes || []),
       tags: uniqueValues(result.tags || []),
       availability: uniqueValues(result.availability || []),
@@ -113,6 +159,10 @@ router.get('/', async (req, res, next) => {
     const category = getListParam(req.query.category);
     const artist = getListParam(req.query.artist || req.query.artistId);
     const medium = getListParam(req.query.medium);
+    const style = getListParam(req.query.style);
+    const colors = getListParam(req.query.color || req.query.colors);
+    const subjects = getListParam(req.query.subject || req.query.subjects);
+    const moods = getListParam(req.query.mood || req.query.moods);
     const size = getListParam(req.query.size);
     const availability = getListParam(req.query.availability);
     const conditions = [...publicProductConditions];
@@ -121,6 +171,10 @@ router.get('/', async (req, res, next) => {
     if (category.length) conditions.push({ category: { $in: category } });
     if (artist.length) conditions.push({ $or: [{ artistId: { $in: artist } }, { artistName: { $in: artist } }] });
     if (medium.length) conditions.push({ medium: { $in: medium } });
+    if (style.length) conditions.push({ style: { $in: style } });
+    if (colors.length) conditions.push({ colors: { $in: colors } });
+    if (subjects.length) conditions.push({ subjects: { $in: subjects } });
+    if (moods.length) conditions.push({ moods: { $in: moods } });
     if (size.length) conditions.push({ 'variants.size': { $in: size } });
     if (availability.length && !(availability.includes('available') && availability.includes('sold-out'))) {
       conditions.push(availability.includes('available') ? { stockQuantity: { $gt: 0 } } : { stockQuantity: { $lte: 0 } });
@@ -149,6 +203,10 @@ router.get('/', async (req, res, next) => {
           { artistName: new RegExp(escapedQ, 'i') },
           { category: new RegExp(escapedQ, 'i') },
           { medium: new RegExp(escapedQ, 'i') },
+          { style: new RegExp(escapedQ, 'i') },
+          { colors: new RegExp(escapedQ, 'i') },
+          { subjects: new RegExp(escapedQ, 'i') },
+          { moods: new RegExp(escapedQ, 'i') },
           { tags: new RegExp(escapedQ, 'i') }
         ],
       });
@@ -290,6 +348,7 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       }
 
       req.body = mergedBody;
+      normalizeProductAttributes(req.body);
       next();
     });
   } else {
@@ -297,6 +356,7 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
     next();
   }
 }, (req, res, next) => {
+  normalizeProductAttributes(req.body);
   if (req.body.variants && typeof req.body.variants === 'string') {
     try {
       req.body.variants = JSON.parse(req.body.variants);
@@ -326,6 +386,11 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       artistName,
       artistEmail,
       medium,
+      style,
+      colors,
+      subjects,
+      moods,
+      tags,
       dimensions,
       year,
       videoUrl,
@@ -349,6 +414,11 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       artistName,
       artistEmail,
       medium,
+      style,
+      colors,
+      subjects,
+      moods,
+      tags,
       dimensions,
       year,
       videoUrl,
@@ -424,6 +494,7 @@ router.put('/:id', authMiddleware, adminMiddleware, (req, res, next) => {
       }
     }
 
+    normalizeProductAttributes(mergedBody);
     const { error } = productUpdateSchema.validate(mergedBody, { abortEarly: false, stripUnknown: true });
     if (error) return res.status(400).json({ message: 'Validation error', details: error.details.map(d => d.message) });
     req.body = mergedBody;

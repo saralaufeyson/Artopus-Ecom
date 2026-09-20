@@ -3,6 +3,48 @@ import { AuthContext } from '../contexts/AuthContext';
 import axios from 'axios';
 import { toast } from 'react-toastify';
  
+const categoryOptions = ['Abstract', 'Landscape', 'Portrait', 'Traditional', 'Modern', 'Spiritual', 'Still Life', 'Floral', 'Other'];
+const mediumOptions = ['Acrylic', 'Oil', 'Watercolor', 'Gouache', 'Mixed Media', 'Charcoal', 'Pencil', 'Ink', 'Digital', 'Other'];
+const styleOptions = ['Contemporary', 'Modern', 'Traditional', 'Minimalist', 'Realistic', 'Impressionist', 'Abstract', 'Other'];
+
+const normalizeValues = (values: unknown, lowerCase = false): string[] => {
+  const source = Array.isArray(values) ? values : [];
+  const seen = new Set<string>();
+  return source.reduce<string[]>((result, value) => {
+    const trimmed = String(value).trim();
+    const normalized = lowerCase ? trimmed.toLowerCase() : trimmed.toLowerCase();
+    if (trimmed && !seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(lowerCase ? trimmed.toLowerCase() : trimmed);
+    }
+    return result;
+  }, []);
+};
+
+const TagInput: React.FC<{ label: string; values: string[]; onChange: (values: string[]) => void; placeholder: string; lowercase?: boolean }> = ({ label, values, onChange, placeholder, lowercase = false }) => {
+  const [input, setInput] = useState('');
+  const addValue = () => {
+    const value = input.trim();
+    if (!value) return;
+    onChange(normalizeValues([...values, lowercase ? value.toLowerCase() : value], lowercase));
+    setInput('');
+  };
+  return (
+    <div>
+      <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">{label}</label>
+      <div className="flex flex-wrap gap-2 rounded-xl border border-gray-200 dark:border-gray-700 p-2 min-h-11">
+        {values.map((value) => (
+          <span key={value} className="inline-flex items-center gap-1 rounded-full bg-logo-purple/10 px-2.5 py-1 text-xs font-semibold text-logo-purple">
+            {value}
+            <button type="button" aria-label={`Remove ${value}`} onClick={() => onChange(values.filter((item) => item !== value))}>x</button>
+          </span>
+        ))}
+        <input className="min-w-24 flex-1 border-0 bg-transparent px-1 py-1 text-sm outline-none" value={input} placeholder={placeholder} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addValue(); } }} onBlur={addValue} />
+      </div>
+    </div>
+  );
+};
+
 
 interface Metrics {
   products: number;
@@ -207,7 +249,7 @@ const AdminDashboard = () => {
   const [newProduct, setNewProduct] = useState({ 
     title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: '', imageUrl: '', canvasSketchImageUrl: '',
     artistId: '', artistName: '', artistEmail: '',
-    medium: '', dimensions: '', year: ''
+    medium: '', style: '', colors: [] as string[], subjects: [] as string[], moods: [] as string[], tags: [] as string[], dimensions: '', year: ''
   });
   const [newArtist, setNewArtist] = useState({ artistName: '', email: '', penName: '', bio: '', profileImage: '' });
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
@@ -220,6 +262,11 @@ const AdminDashboard = () => {
   const [newAdmin, setNewAdmin] = useState({ name: '', email: '', password: '' });
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [isEditingProduct, setIsEditingProduct] = useState(false);
+  const [productView, setProductView] = useState<'list' | 'grid'>('list');
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [isBulkEditing, setIsBulkEditing] = useState(false);
+  const [isBulkSaving, setIsBulkSaving] = useState(false);
+  const [bulkProduct, setBulkProduct] = useState({ category: '', medium: '', style: '', colors: [] as string[], subjects: [] as string[], moods: [] as string[], tags: [] as string[] });
   const [payoutArtistId, setPayoutArtistId] = useState<string | null>(null);
   const [orderDrafts, setOrderDrafts] = useState<Record<string, { deliveryPartner: string; trackingNumber: string; trackingUrl: string; note: string }>>({});
 
@@ -358,7 +405,7 @@ const AdminDashboard = () => {
       const formData = new FormData();
       Object.entries(newProduct).forEach(([key, value]) => {
         if (value !== undefined && value !== null && value !== '') {
-          formData.append(key, value.toString());
+          formData.append(key, Array.isArray(value) ? JSON.stringify(value) : value.toString());
         }
       });
       
@@ -388,7 +435,7 @@ const AdminDashboard = () => {
         title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: '', 
         imageUrl: '', canvasSketchImageUrl: '',
         artistId: '', artistName: '', artistEmail: '',
-        medium: '', dimensions: '', year: ''
+        medium: '', style: '', colors: [] as string[], subjects: [] as string[], moods: [] as string[], tags: [] as string[], dimensions: '', year: ''
       });
       setNewProductImage(null);
       setNewCanvasSketchImage(null);
@@ -504,7 +551,7 @@ const AdminDashboard = () => {
       const formData = new FormData();
       Object.entries(editingProduct).forEach(([key, value]) => {
         if (key !== 'images' && key !== 'imageUrl' && key !== 'variants' && key !== '_id' && key !== '__v' && key !== 'createdAt' && key !== 'updatedAt' && value !== undefined && value !== null && value !== '') {
-          formData.append(key, value.toString());
+          formData.append(key, Array.isArray(value) ? JSON.stringify(value) : value.toString());
         }
       });
 
@@ -638,6 +685,39 @@ const AdminDashboard = () => {
       await fetchData();
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to update approval status');
+    }
+  };
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds((current) => current.includes(productId)
+      ? current.filter((id) => id !== productId)
+      : [...current, productId]);
+  };
+
+  const toggleAllProducts = () => {
+    setSelectedProductIds((current) => current.length === products.length ? [] : products.map((product) => product._id));
+  };
+
+  const handleBulkEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const updates = Object.fromEntries(Object.entries(bulkProduct).filter(([, value]) => Array.isArray(value) ? value.length > 0 : value.trim()));
+    if (!Object.keys(updates).length) {
+      toast.error('Choose at least one field to update');
+      return;
+    }
+
+    setIsBulkSaving(true);
+    try {
+      await Promise.all(selectedProductIds.map((productId) => axios.put(`/api/products/${productId}`, updates)));
+      toast.success(`${selectedProductIds.length} product${selectedProductIds.length === 1 ? '' : 's'} updated`);
+      setSelectedProductIds([]);
+      setIsBulkEditing(false);
+      setBulkProduct({ category: '', medium: '', style: '', colors: [], subjects: [], moods: [], tags: [] });
+      await fetchData();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update selected products');
+    } finally {
+      setIsBulkSaving(false);
     }
   };
 
@@ -811,11 +891,27 @@ const AdminDashboard = () => {
 
         {activeTab === 'view-products' && (
           <div className="admin-section">
-            <h3 className="admin-section-title">Product Inventory</h3>
-            <div className="inventory-table-container">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+              <h3 className="admin-section-title mb-0">Product Inventory</h3>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setProductView('list')} className={`rounded-lg px-3 py-2 text-sm font-bold ${productView === 'list' ? 'bg-logo-purple text-white' : 'border border-gray-200 dark:border-gray-700'}`}>List</button>
+                <button type="button" onClick={() => setProductView('grid')} className={`rounded-lg px-3 py-2 text-sm font-bold ${productView === 'grid' ? 'bg-logo-purple text-white' : 'border border-gray-200 dark:border-gray-700'}`}>Grid</button>
+              </div>
+            </div>
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 p-3">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={products.length > 0 && selectedProductIds.length === products.length} onChange={toggleAllProducts} className="h-4 w-4 accent-logo-purple" />
+                Select all
+              </label>
+              <span className="text-sm text-gray-500">{selectedProductIds.length} selected</span>
+              <button type="button" disabled={!selectedProductIds.length} onClick={() => setIsBulkEditing(true)} className="rounded-lg bg-logo-purple px-3 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Edit selected</button>
+              {selectedProductIds.length > 0 && <button type="button" onClick={() => setSelectedProductIds([])} className="text-sm font-semibold text-gray-500 hover:text-logo-purple">Clear selection</button>}
+            </div>
+            {productView === 'list' ? <div className="inventory-table-container">
               <table className="inventory-table">
                 <thead>
                   <tr>
+                    <th aria-label="Select products"><input type="checkbox" checked={products.length > 0 && selectedProductIds.length === products.length} onChange={toggleAllProducts} className="h-4 w-4 accent-logo-purple" /></th>
                     <th>Item Title</th>
                     <th>Type</th>
                     <th>Status</th>
@@ -827,6 +923,7 @@ const AdminDashboard = () => {
                 <tbody>
                   {products.map(p => (
                     <tr key={p._id}>
+                      <td><input type="checkbox" checked={selectedProductIds.includes(p._id)} onChange={() => toggleProductSelection(p._id)} className="h-4 w-4 accent-logo-purple" aria-label={`Select ${p.title}`} /></td>
                       <td>{p.title}</td>
                       <td className="capitalize">{p.type.replace('-', ' ')}</td>
                       <td>
@@ -846,7 +943,7 @@ const AdminDashboard = () => {
                         <button 
                           onClick={() => {
                             setIsFormDirty(false);
-                            setEditingProduct(p);
+                            setEditingProduct({ ...p, colors: normalizeValues(p.colors), subjects: normalizeValues(p.subjects), moods: normalizeValues(p.moods), tags: normalizeValues(p.tags, true) });
                             const initialImages: ImageSlot[] = (p.images && p.images.length > 0 ? p.images : [p.imageUrl]).filter(Boolean).map((imgUrl: string, idx: number) => ({
                               id: `existing_${idx}_${Date.now()}`,
                               type: 'url',
@@ -885,7 +982,40 @@ const AdminDashboard = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div> : <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {products.map((p) => (
+                <article key={p._id} className={`overflow-hidden rounded-2xl border bg-white dark:bg-gray-900 ${selectedProductIds.includes(p._id) ? 'border-logo-purple ring-2 ring-logo-purple/20' : 'border-gray-100 dark:border-gray-800'}`}>
+                  <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-800">
+                    {p.imageUrl ? <img src={p.imageUrl} alt={p.title} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-sm text-gray-400">No image</div>}
+                    <label className="absolute left-3 top-3 rounded-lg bg-white/90 p-2 shadow-sm dark:bg-gray-900/90">
+                      <input type="checkbox" checked={selectedProductIds.includes(p._id)} onChange={() => toggleProductSelection(p._id)} className="h-4 w-4 accent-logo-purple" aria-label={`Select ${p.title}`} />
+                    </label>
+                  </div>
+                  <div className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-3"><div><h4 className="font-bold">{p.title}</h4><p className="text-xs capitalize text-gray-500">{p.type.replace('-', ' ')}</p></div><span className="text-sm font-bold">₹{p.price}</span></div>
+                    <div className="flex items-center justify-between text-xs text-gray-500"><span>Stock: {p.stockQuantity}</span><span className="capitalize">{p.approvalStatus || 'approved'}</span></div>
+                    <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setIsFormDirty(false); setEditingProduct({ ...p, colors: normalizeValues(p.colors), subjects: normalizeValues(p.subjects), moods: normalizeValues(p.moods, true), tags: normalizeValues(p.tags, true) }); const initialImages: ImageSlot[] = (p.images && p.images.length > 0 ? p.images : [p.imageUrl]).filter(Boolean).map((imgUrl: string, idx: number) => ({ id: `existing_${idx}_${Date.now()}`, type: 'url', url: imgUrl })); setEditingImagesList(initialImages); }} className="action-btn edit-btn">Edit</button><button type="button" onClick={() => handleDeleteProduct(p._id)} className="action-btn delete-btn">Delete</button></div>
+                  </div>
+                </article>
+              ))}
+            </div>}
+
+            {isBulkEditing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => !isBulkSaving && setIsBulkEditing(false)}>
+              <form onSubmit={handleBulkEdit} onClick={(event) => event.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-900">
+                <h3 className="mb-1 text-xl font-black">Edit selected products</h3>
+                <p className="mb-5 text-sm text-gray-500">Only filled fields will be applied to {selectedProductIds.length} selected product{selectedProductIds.length === 1 ? '' : 's'}.</p>
+                <div className="space-y-4">
+                  <select className="form-select w-full" value={bulkProduct.category} onChange={(event) => setBulkProduct({ ...bulkProduct, category: event.target.value })}><option value="">Leave category unchanged</option>{categoryOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                  <select className="form-select w-full" value={bulkProduct.medium} onChange={(event) => setBulkProduct({ ...bulkProduct, medium: event.target.value })}><option value="">Leave medium unchanged</option>{mediumOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                  <select className="form-select w-full" value={bulkProduct.style} onChange={(event) => setBulkProduct({ ...bulkProduct, style: event.target.value })}><option value="">Leave style unchanged</option>{styleOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                  <TagInput label="Replace colors" values={bulkProduct.colors} onChange={(colors) => setBulkProduct({ ...bulkProduct, colors })} placeholder="Leave colors unchanged" />
+                  <TagInput label="Replace subjects" values={bulkProduct.subjects} onChange={(subjects) => setBulkProduct({ ...bulkProduct, subjects })} placeholder="Leave subjects unchanged" />
+                  <TagInput label="Replace moods" values={bulkProduct.moods} onChange={(moods) => setBulkProduct({ ...bulkProduct, moods })} placeholder="Leave moods unchanged" />
+                  <TagInput label="Replace tags" values={bulkProduct.tags} lowercase onChange={(tags) => setBulkProduct({ ...bulkProduct, tags })} placeholder="Leave tags unchanged" />
+                </div>
+                <div className="mt-6 flex justify-end gap-3"><button type="button" disabled={isBulkSaving} onClick={() => setIsBulkEditing(false)} className="rounded-lg border px-4 py-2 text-sm font-bold">Cancel</button><button type="submit" disabled={isBulkSaving} className="rounded-lg bg-logo-purple px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{isBulkSaving ? 'Saving...' : 'Apply changes'}</button></div>
+              </form>
+            </div>}
 
             {/* Edit Artwork Modal */}
             {editingProduct && (
@@ -1017,17 +1147,18 @@ const AdminDashboard = () => {
                       <div className="grid gap-6 md:grid-cols-3">
                         <div>
                           <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Category</label>
-                          <input 
-                            type="text" 
-                            className="admin-input w-full"
-                            placeholder="Category (e.g. Painting, Photo)" 
+                          <select
+                            className="form-select w-full"
                             value={editingProduct.category || ''} 
                             onChange={(e) => {
                               setIsFormDirty(true);
                               setEditingProduct({ ...editingProduct, category: e.target.value });
                             }} 
                             required 
-                          />
+                            >
+                            <option value="">Select Category</option>
+                            {[...new Set([...categoryOptions, editingProduct.category].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
+                          </select>
                         </div>
                         <div>
                           <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Product Type</label>
@@ -1111,16 +1242,24 @@ const AdminDashboard = () => {
                       <div className="grid gap-6 md:grid-cols-3 border-t dark:border-gray-800 pt-6">
                         <div>
                           <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Medium</label>
-                          <input 
-                            type="text" 
-                            className="admin-input w-full"
-                            placeholder="Medium (e.g. Oil on Canvas)" 
+                            <select
+                            className="form-select w-full"
                             value={editingProduct.medium || ''} 
                             onChange={(e) => {
                               setIsFormDirty(true);
                               setEditingProduct({ ...editingProduct, medium: e.target.value });
                             }} 
-                          />
+                            >
+                            <option value="">Select Medium</option>
+                            {[...new Set([...mediumOptions, editingProduct.medium].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Style</label>
+                          <select className="form-select w-full" value={editingProduct.style || ''} onChange={(e) => { setIsFormDirty(true); setEditingProduct({ ...editingProduct, style: e.target.value }); }}>
+                            <option value="">Select Style</option>
+                            {[...new Set([...styleOptions, editingProduct.style].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
+                          </select>
                         </div>
                         <div>
                           <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Dimensions</label>
@@ -1149,6 +1288,12 @@ const AdminDashboard = () => {
                           />
                         </div>
                       </div>
+                      <div className="grid gap-6 md:grid-cols-3">
+                        <TagInput label="Colors" values={editingProduct.colors || []} onChange={(colors) => { setIsFormDirty(true); setEditingProduct({ ...editingProduct, colors }); }} placeholder="Add a color" />
+                        <TagInput label="Subjects" values={editingProduct.subjects || []} onChange={(subjects) => { setIsFormDirty(true); setEditingProduct({ ...editingProduct, subjects }); }} placeholder="Add a subject" />
+                        <TagInput label="Moods" values={editingProduct.moods || []} onChange={(moods) => { setIsFormDirty(true); setEditingProduct({ ...editingProduct, moods }); }} placeholder="Add a mood" />
+                      </div>
+                      <TagInput label="Search Tags" values={editingProduct.tags || []} lowercase onChange={(tags) => { setIsFormDirty(true); setEditingProduct({ ...editingProduct, tags }); }} placeholder="Enter a tag" />
                     </div>
 
                     {/* Modal Footer */}
@@ -1205,7 +1350,10 @@ const AdminDashboard = () => {
                 <input type="number" className="admin-input" placeholder="Price (Original)" value={newProduct.price} onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })} required />
                 <input type="number" className="admin-input" placeholder="Print Price" value={newProduct.printPrice} onChange={(e) => setNewProduct({ ...newProduct, printPrice: e.target.value })} />
                 <input type="number" className="admin-input" placeholder="Canvas Sketch Price" value={newProduct.canvasSketchPrice} onChange={(e) => setNewProduct({ ...newProduct, canvasSketchPrice: e.target.value })} />
-                <input type="text" className="admin-input" placeholder="Category" value={newProduct.category} onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })} required />
+                <select className="form-select" value={newProduct.category} onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })} required>
+                  <option value="">Select Category</option>
+                  {categoryOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
               </div>
               <textarea className="admin-input" placeholder="Description" value={newProduct.description} onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })} required rows={4} />
               <select className="form-select" value={newProduct.type} onChange={(e) => setNewProduct({ ...newProduct, type: e.target.value })} required>
@@ -1250,13 +1398,14 @@ const AdminDashboard = () => {
                 </div>
               </div>
               <div className="form-row">
-                <input 
-                  type="text" 
-                  className="admin-input"
-                  placeholder="Medium (e.g. Oil on Canvas)" 
-                  value={newProduct.medium} 
-                  onChange={(e) => setNewProduct({ ...newProduct, medium: e.target.value })} 
-                />
+                <select className="form-select" value={newProduct.medium} onChange={(e) => setNewProduct({ ...newProduct, medium: e.target.value })}>
+                  <option value="">Select Medium</option>
+                  {mediumOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+                <select className="form-select" value={newProduct.style} onChange={(e) => setNewProduct({ ...newProduct, style: e.target.value })}>
+                  <option value="">Select Style</option>
+                  {styleOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
                 <input 
                   type="text" 
                   className="admin-input"
@@ -1272,6 +1421,12 @@ const AdminDashboard = () => {
                   onChange={(e) => setNewProduct({ ...newProduct, year: e.target.value })} 
                 />
               </div>
+              <div className="grid gap-6 md:grid-cols-3">
+                <TagInput label="Colors" values={newProduct.colors} onChange={(colors) => setNewProduct({ ...newProduct, colors })} placeholder="Add a color" />
+                <TagInput label="Subjects" values={newProduct.subjects} onChange={(subjects) => setNewProduct({ ...newProduct, subjects })} placeholder="Add a subject" />
+                <TagInput label="Moods" values={newProduct.moods} onChange={(moods) => setNewProduct({ ...newProduct, moods })} placeholder="Add a mood" />
+              </div>
+              <TagInput label="Search Tags" values={newProduct.tags} lowercase onChange={(tags) => setNewProduct({ ...newProduct, tags })} placeholder="Enter a tag" />
               
               <button type="submit" className="admin-button" disabled={isAddingProduct}>
                 {isAddingProduct ? 'Uploading...' : 'Create Product Listing'}

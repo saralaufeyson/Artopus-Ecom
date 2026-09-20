@@ -30,6 +30,8 @@ const variantValidationSchema = Joi.object({
   stockQuantity: Joi.number().integer().min(0).optional()
 });
 
+const attributeValuesSchema = Joi.array().items(Joi.string().trim().min(1).max(80)).max(30).optional();
+
 export const productCreateSchema = Joi.object({
   type: Joi.string().valid('original-artwork', 'merchandise').required(),
   title: Joi.string().min(1).required(),
@@ -43,6 +45,11 @@ export const productCreateSchema = Joi.object({
   artistName: Joi.string().optional(),
   artistEmail: Joi.string().email().optional(),
   medium: Joi.string().allow('', null).optional(),
+  style: Joi.string().trim().max(80).allow('', null).optional(),
+  colors: attributeValuesSchema,
+  subjects: attributeValuesSchema,
+  moods: attributeValuesSchema,
+  tags: attributeValuesSchema,
   dimensions: Joi.string().allow('', null).optional(),
   year: Joi.string().allow('', null).optional(),
   videoUrl: Joi.string().uri().allow('', null).optional(),
@@ -69,6 +76,11 @@ export const productUpdateSchema = Joi.object({
   artistName: Joi.string().optional(),
   artistEmail: Joi.string().email().optional(),
   medium: Joi.string().allow('', null).optional(),
+  style: Joi.string().trim().max(80).allow('', null).optional(),
+  colors: attributeValuesSchema,
+  subjects: attributeValuesSchema,
+  moods: attributeValuesSchema,
+  tags: attributeValuesSchema,
   dimensions: Joi.string().allow('', null).optional(),
   year: Joi.string().allow('', null).optional(),
   videoUrl: Joi.string().uri().allow('', null).optional(),
@@ -179,6 +191,11 @@ export const artistProductSchema = Joi.object({
   stockQuantity: Joi.number().integer().min(0).optional(),
   imageUrl: Joi.string().uri().allow('').optional(),
   medium: Joi.string().allow('', null).optional(),
+  style: Joi.string().trim().max(80).allow('', null).optional(),
+  colors: attributeValuesSchema,
+  subjects: attributeValuesSchema,
+  moods: attributeValuesSchema,
+  tags: attributeValuesSchema,
   dimensions: Joi.string().allow('', null).optional(),
   year: Joi.string().allow('', null).optional(),
   videoUrl: Joi.string().uri().required(),

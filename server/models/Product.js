@@ -17,6 +17,10 @@ const ProductSchema = new mongoose.Schema(
     artistName: { type: String, required: false },
     artistEmail: { type: String },
     medium: { type: String },
+    style: { type: String },
+    colors: { type: [String], default: [] },
+    subjects: { type: [String], default: [] },
+    moods: { type: [String], default: [] },
     tags: { type: [String], default: [] },
     dimensions: { type: String },
     year: { type: String },
@@ -44,6 +48,14 @@ const ProductSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+ProductSchema.index({ category: 1 });
+ProductSchema.index({ medium: 1 });
+ProductSchema.index({ style: 1 });
+ProductSchema.index({ colors: 1 });
+ProductSchema.index({ subjects: 1 });
+ProductSchema.index({ moods: 1 });
+ProductSchema.index({ tags: 1 });
 
 // Ensure original artworks always have stock 1 or 0 and sync main image URL
 ProductSchema.pre('save', function () {

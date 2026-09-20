@@ -20,6 +20,28 @@ const MIN_PAYOUT_AMOUNT = Number(process.env.MIN_PAYOUT_AMOUNT || 100);
 async function getArtistForUser(userId) {
   return Artist.findOne({ userId, isActive: true });
 }
+const attributeFields = ['colors', 'subjects', 'moods', 'tags'];
+function normalizeProductAttributes(body) {
+  attributeFields.forEach((field) => {
+    if (body[field] === undefined) return;
+    let values = body[field];
+    if (typeof values === 'string') {
+      try { values = JSON.parse(values); } catch (error) { values = values.split(','); }
+    }
+    if (!Array.isArray(values)) return;
+    const seen = new Set();
+    body[field] = values.reduce((result, item) => {
+      const value = String(item).trim();
+      const normalized = value.toLowerCase();
+      if (value && !seen.has(normalized)) {
+        seen.add(normalized);
+        result.push(field === 'tags' ? normalized : value);
+      }
+      return result;
+    }, []);
+  });
+  return body;
+}
 
 function artistWalletView(artist) {
   const value = artist.toObject();
@@ -191,7 +213,7 @@ router.post('/products', authMiddleware, artistMiddleware, (req, res, next) => {
       }
     }
 
-    req.body = mergedBody;
+      req.body = normalizeProductAttributes(mergedBody);
     next();
   });
 }, (req, res, next) => {
@@ -292,7 +314,7 @@ router.put('/products/:id', authMiddleware, artistMiddleware, (req, res, next) =
       }
     }
 
-    req.body = mergedBody;
+    req.body = normalizeProductAttributes(mergedBody);
     next();
   });
 }, (req, res, next) => {
