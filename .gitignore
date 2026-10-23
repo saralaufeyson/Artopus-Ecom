@@ -70,5 +70,8 @@ coverage/
 /playwright/.auth/
 artwork_pricing.json
 test.artworks.json
-server/scripts/seedArtistSara.js
-server/scripts/seedArtworks.js
+server/tests/
+server/scripts/
+Policies.txt
+Terms_and_Conditions_Artopus_India.md
+Terms_and_Conditions.md

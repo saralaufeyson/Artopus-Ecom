@@ -29,6 +29,7 @@ import ContactUs from './pages/ContactUs.tsx';
 import NotFound from './pages/NotFound.tsx';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import { ARTIST_ROLE_ENABLED } from './config/features';
 
 // Loading Spinner Component
 const LoadingScreen = () => (
@@ -55,6 +56,7 @@ const AdminRoute = ({ children }: { children: JSX.Element }) => {
 const ArtistRoute = ({ children }: { children: JSX.Element }) => {
   const auth = useContext(AuthContext);
 
+  if (!ARTIST_ROLE_ENABLED) return <Navigate to="/" replace />;
   if (auth?.loading) return <LoadingScreen />;
   if (auth?.user?.role !== 'artist') return <Navigate to="/" replace />;
 
@@ -122,11 +124,13 @@ function App() {
                     </PublicRouteGuard>
                   } />
                   <Route path="join-as-artist" element={
-                    <PublicRouteGuard>
-                      <JoinAsArtist />
-                    </PublicRouteGuard>
+                    ARTIST_ROLE_ENABLED ? (
+                      <PublicRouteGuard>
+                        <JoinAsArtist />
+                      </PublicRouteGuard>
+                    ) : <Navigate to="/" replace />
                   } />
-                  <Route path="artist-activate" element={<ArtistActivate />} />
+                  <Route path="artist-activate" element={ARTIST_ROLE_ENABLED ? <ArtistActivate /> : <Navigate to="/" replace />} />
                   <Route path="about-us" element={<AboutUs />} />
                   <Route path="contact-us" element={<ContactUs />} />
                   <Route path="terms-and-conditions" element={<Policies activeTab="terms" />} />

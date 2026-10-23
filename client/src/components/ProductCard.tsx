@@ -25,6 +25,7 @@ interface Product {
   artistId?: string;
   artistName?: string;
   variants?: Variant[];
+  inventoryStatus?: 'available' | 'reserved' | 'sold';
 }
 
 interface ProductCardProps {
@@ -55,6 +56,15 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     (p) => typeof p === 'number' && !isNaN(p) && p > 0
   );
   const lowestPrice = prices.length > 0 ? Math.min(...prices) : displayPrice;
+  const hasVariantStock = product.variants?.some((variant) => Number(variant.stockQuantity || 0) > 0) || false;
+  const isSoldOut = product.inventoryStatus === 'sold'
+    || (Number(product.stockQuantity || 0) <= 0 && !hasVariantStock);
+  const blockSoldNavigation = (event: React.MouseEvent) => {
+    if (!isSoldOut) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toast.info('This artwork is sold out');
+  };
 
   const handleShare = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -118,12 +128,12 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
   };
 
   return (
-    <div className={`card h-full flex flex-col group transition-all duration-300 hover:shadow-md border border-gray-150 dark:border-border-dark rounded-2xl overflow-hidden bg-white dark:bg-background-card-dark ${(product.stockQuantity ?? 0) <= 0 ? 'opacity-75' : ''}`}>
-      <Link to={`/product/${product._id}`} className="relative block overflow-hidden m-3 rounded-xl aspect-[4/3]">
+    <div className={`card h-full flex flex-col group transition-all duration-300 hover:shadow-md border border-gray-150 dark:border-border-dark rounded-2xl overflow-hidden bg-white dark:bg-background-card-dark ${isSoldOut ? 'opacity-75' : ''}`}>
+      <Link to={`/product/${product._id}`} onClick={blockSoldNavigation} aria-disabled={isSoldOut} className={`relative block overflow-hidden m-3 rounded-xl aspect-[4/3] ${isSoldOut ? 'cursor-not-allowed' : ''}`}>
         <img
           src={getOptimizedImageUrl(product.imageUrl)}
           alt={product.title}
-          className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${(product.stockQuantity ?? 0) <= 0 ? 'grayscale' : ''}`}
+          className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${isSoldOut ? 'grayscale' : ''}`}
           loading="lazy"
         />
         <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
@@ -190,7 +200,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             </div>
           )
         )}
-        {(product.stockQuantity ?? 0) <= 0 && (
+        {isSoldOut && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/40">
             <span className="bg-red-600 text-white px-4 py-1.5 rounded-lg font-bold uppercase tracking-wider text-xs shadow-md">Sold Out</span>
           </div>
@@ -199,7 +209,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
 
       <div className="p-5 flex-1 flex flex-col justify-between">
         <div>
-          <Link to={`/product/${product._id}`} className="block">
+          <Link to={`/product/${product._id}`} onClick={blockSoldNavigation} aria-disabled={isSoldOut} className={isSoldOut ? 'block cursor-not-allowed' : 'block'}>
             <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-0.5 line-clamp-1 group-hover:text-logo-purple transition-colors">
               {toTitleCase(product.title)}
             </h3>
@@ -243,13 +253,17 @@ const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           )}
           
           <div className="flex gap-2.5 items-center">
-            <Link
-              to={`/product/${product._id}`}
-              className="flex-1 text-center rounded-xl border border-gray-200 dark:border-border-dark text-gray-700 dark:text-gray-300 font-semibold text-xs hover:bg-gray-50 dark:hover:bg-slate-800 transition-all hover:text-logo-purple hover:border-logo-purple/30 cursor-pointer min-h-[44px] flex items-center justify-center"
-            >
-              View Details
-            </Link>
-            {(product.stockQuantity ?? 0) > 0 ? (
+            {isSoldOut ? (
+              <button disabled className="flex-1 min-h-[44px] rounded-xl border border-gray-200 bg-gray-100 text-xs font-semibold text-gray-400 cursor-not-allowed dark:border-border-dark dark:bg-gray-800">Sold</button>
+            ) : (
+              <Link
+                to={`/product/${product._id}`}
+                className="flex-1 text-center rounded-xl border border-gray-200 dark:border-border-dark text-gray-700 dark:text-gray-300 font-semibold text-xs hover:bg-gray-50 dark:hover:bg-slate-800 transition-all hover:text-logo-purple hover:border-logo-purple/30 cursor-pointer min-h-[44px] flex items-center justify-center"
+              >
+                View Details
+              </Link>
+            )}
+            {!isSoldOut ? (
               <Link
                 to={`/product/${product._id}`}
                 className="flex-[1.8] text-center rounded-xl font-semibold text-xs bg-logo-purple text-white hover:bg-logo-purple/90 active:scale-95 transition-all shadow-md shadow-logo-purple/10 cursor-pointer min-h-[44px] flex items-center justify-center"

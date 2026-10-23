@@ -18,6 +18,7 @@ import {
   resendVerificationSchema,
 } from '../validation/schemas.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { isArtistRoleEnabled, requireArtistRoleEnabled } from '../config/features.js';
 
 // Helper to generate and send OTP
 async function generateAndSendOTP(user) {
@@ -144,6 +145,13 @@ router.post('/login', rateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 10, m
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ message: 'Invalid credentials' });
 
+    if (user.role === 'artist' && !isArtistRoleEnabled()) {
+      return res.status(403).json({
+        message: 'Artist access is temporarily unavailable.',
+        code: 'ARTIST_ROLE_DISABLED',
+      });
+    }
+
     const isTestBypass = process.env.NODE_ENV === 'test' && !email.includes('verifyuser') && !email.includes('resenduser');
     if (!user.isVerified && !isTestBypass) {
       return res.status(403).json({
@@ -243,7 +251,7 @@ router.post('/resend-verification', rateLimiter({ windowMs: 5 * 60 * 1000, maxRe
 });
 
 // POST /api/auth/artist-activate
-router.post('/artist-activate', validate(artistActivationSchema), async (req, res, next) => {
+router.post('/artist-activate', requireArtistRoleEnabled, validate(artistActivationSchema), async (req, res, next) => {
   try {
     const { email, password, name, phone, whatsappNumber } = req.body;
     const artist = await Artist.findOne({ email, isActive: true });

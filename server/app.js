@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import helmet from 'helmet';
-import morgan from 'morgan';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
@@ -24,6 +23,7 @@ import returnsRoutes from './routes/returns.js';
 import couponRoutes from './routes/coupons.js';
 import notificationRoutes from './routes/notifications.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { requestLogger } from './middleware/requestLogger.js';
 import { connectDB } from './config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,6 +33,7 @@ dotenv.config();
 
 const app = express();
 app.use(helmet());
+app.use(requestLogger);
 
 const baseOrigins = [
   'http://localhost:5173',
@@ -75,7 +76,6 @@ app.use(cors(corsOptions));
 // Stripe webhook needs raw body on that route only
 app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
-app.use(morgan('dev'));
 
 app.use(async (req, res, next) => {
   try {

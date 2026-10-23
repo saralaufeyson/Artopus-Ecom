@@ -162,7 +162,7 @@ function Home() {
         <div className="max-w-6xl mx-auto px-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
             {[
-              { value: '500+', label: 'Happy Students' },
+              { value: '100+', label: 'Happy Students' },
               { value: '40+', label: 'Original Artworks' },
               { value: '10+', label: 'Expert Mentors' },
               { value: '100%', label: 'Hands-on Learning' },

@@ -6,11 +6,12 @@ import { authMiddleware } from '../middleware/auth.js';
 import { adminMiddleware } from '../middleware/admin.js';
 import User from '../models/User.js';
 import { notifyRole, notifyUsers } from '../utils/notifications.js';
+import { requireArtistRoleEnabled } from '../config/features.js';
 
 const router = express.Router();
 
 // POST /api/artist-requests - Public submission
-router.post('/', async (req, res, next) => {
+router.post('/', requireArtistRoleEnabled, async (req, res, next) => {
   try {
     const { artistName, penName, email, bio, portfolioLink, socialLinks } = req.body;
     
@@ -60,7 +61,7 @@ router.get('/', authMiddleware, adminMiddleware, async (req, res, next) => {
 });
 
 // POST /api/artist-requests/:id/approve - Admin only: Approve and create artist profile
-router.post('/:id/approve', authMiddleware, adminMiddleware, async (req, res, next) => {
+router.post('/:id/approve', authMiddleware, adminMiddleware, requireArtistRoleEnabled, async (req, res, next) => {
   try {
     const request = await ArtistRequest.findById(req.params.id);
     if (!request) return res.status(404).json({ message: 'Request not found' });

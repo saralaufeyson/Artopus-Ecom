@@ -4,6 +4,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { CartContext } from '../contexts/CartContext';
 import ThemeToggle from './ThemeToggle';
 import NotificationBell from './NotificationBell';
+import { ARTIST_ROLE_ENABLED } from '../config/features';
 
 function Navbar() {
   const auth = useContext(AuthContext);
@@ -68,7 +69,7 @@ function Navbar() {
 
         {/* Desktop menu */}
         <ul className="hidden lg:flex gap-8 list-none items-center">
-          {user?.role === 'artist' && (
+          {ARTIST_ROLE_ENABLED && user?.role === 'artist' && (
             <>
               <li><Link to="/" className="nav-link">Home</Link></li>
               <li><Link to="/artist-dashboard" className="nav-link">Artist Dashboard</Link></li>
@@ -79,7 +80,7 @@ function Navbar() {
             <>
               <li><Link to="/" className="nav-link">Home</Link></li>
               <li><Link to="/shop" className="nav-link">Shop</Link></li>
-              <li><Link to="/join-as-artist" className="nav-link">Sell Your Art</Link></li>
+              {ARTIST_ROLE_ENABLED && <li><Link to="/join-as-artist" className="nav-link">Sell Your Art</Link></li>}
             </>
           )}
 
@@ -100,8 +101,8 @@ function Navbar() {
           {user ? (
             <div className="flex items-center gap-4">
               {user.role !== 'admin' && user.role !== 'artist' && <Link to="/profile" className="nav-link">Profile</Link>}
-              {user.role === 'artist' && <Link to="/artist-dashboard" className="nav-link">Studio</Link>}
-              {user.role === 'artist' && <Link to="/artist-earnings" className="nav-link">Wallet</Link>}
+              {ARTIST_ROLE_ENABLED && user.role === 'artist' && <Link to="/artist-dashboard" className="nav-link">Studio</Link>}
+              {ARTIST_ROLE_ENABLED && user.role === 'artist' && <Link to="/artist-earnings" className="nav-link">Wallet</Link>}
               <button
                 onClick={handleLogout}
                 className="text-red-600 hover:text-red-700 font-medium py-2 transition-colors"
@@ -148,7 +149,7 @@ function Navbar() {
                 <Link to="/" className="block py-3 text-base font-semibold text-gray-900 dark:text-white hover:text-logo-purple transition-colors" onClick={closeMenu}>Home</Link>
                 <Link to="/shop" className="block py-3 text-base font-semibold text-gray-900 dark:text-white hover:text-logo-purple transition-colors" onClick={closeMenu}>Shop Artworks</Link>
                 
-                {user?.role === 'artist' && (
+                {ARTIST_ROLE_ENABLED && user?.role === 'artist' && (
                   <>
                     <Link to="/artist-dashboard" className="block py-3 text-base font-semibold text-gray-900 dark:text-white hover:text-logo-purple transition-colors" onClick={closeMenu}>Artist Dashboard</Link>
                     <Link to="/artist-earnings" className="block py-3 text-base font-semibold text-gray-900 dark:text-white hover:text-logo-purple transition-colors" onClick={closeMenu}>My Wallet</Link>
@@ -159,7 +160,7 @@ function Navbar() {
                   <Link to="/admin" className="block py-3 text-base font-bold text-logo-purple hover:text-logo-purple/85 transition-colors" onClick={closeMenu}>Admin Panel</Link>
                 )}
 
-                {(!user || (user.role !== 'artist' && user.role !== 'admin')) && (
+                {ARTIST_ROLE_ENABLED && (!user || (user.role !== 'artist' && user.role !== 'admin')) && (
                   <Link to="/join-as-artist" className="block py-3 text-base font-semibold text-gray-900 dark:text-white hover:text-logo-purple transition-colors" onClick={closeMenu}>Sell Your Art</Link>
                 )}
 

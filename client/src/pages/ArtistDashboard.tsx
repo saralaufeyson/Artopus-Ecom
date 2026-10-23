@@ -4,6 +4,7 @@ import axiosInstance from 'axios';
 import { toast } from 'react-toastify';
 import { ImageSlotsManager } from './AdminDashboard';
 import type { ImageSlot } from './AdminDashboard';
+import InventoryEditor, { type InventoryVariant } from '../components/InventoryEditor';
 
 type Artist = {
   _id: string;
@@ -44,6 +45,9 @@ type Product = {
   videoUrl?: string;
   description?: string;
   type: string;
+  stockQuantity?: number;
+  variants?: InventoryVariant[];
+  inventoryStatus?: 'available' | 'reserved' | 'sold';
   isActive: boolean;
   approvalStatus?: string;
   viewsCount?: number;
@@ -76,6 +80,20 @@ type DashboardStats = {
   lifetimeEarnings?: number;
   totalWithdrawn?: number;
 };
+
+const PrintStockFields: React.FC<{
+  values: { A5: number; A4: number; A3: number };
+  onChange: (values: { A5: number; A4: number; A3: number }) => void;
+}> = ({ values, onChange }) => (
+  <div className="mt-3 grid grid-cols-3 gap-2">
+    {(['A5', 'A4', 'A3'] as const).map((size) => (
+      <label key={size} className="text-xs font-semibold text-gray-500">
+        {size} copies
+        <input type="number" min="0" value={values[size]} onChange={(event) => onChange({ ...values, [size]: Math.max(0, Number(event.target.value)) })} className="auth-input mt-1 w-full" />
+      </label>
+    ))}
+  </div>
+);
 
 const ArtistDashboard: React.FC = () => {
   const [artist, setArtist] = useState<Artist | null>(null);
@@ -110,6 +128,7 @@ const ArtistDashboard: React.FC = () => {
   const [newImagesList, setNewImagesList] = useState<ImageSlot[]>([]);
   const [editingImagesList, setEditingImagesList] = useState<ImageSlot[]>([]);
   const [offerPrint, setOfferPrint] = useState(true);
+  const [printStocks, setPrintStocks] = useState({ A5: 2, A4: 2, A3: 2 });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFormDirty, setIsFormDirty] = useState(false);
@@ -235,9 +254,9 @@ const ArtistDashboard: React.FC = () => {
       ];
       if (offerPrint) {
         variants.push(
-          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A4', price: 2806.70, dimensions: newProduct.dimensions || '', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: 999 }
+          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: printStocks.A5 },
+          { category: 'Print on Demand', size: 'A4', price: 2806.70, dimensions: newProduct.dimensions || '', stockQuantity: printStocks.A4 },
+          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: printStocks.A3 }
         );
       }
       formData.append('variants', JSON.stringify(variants));
@@ -314,9 +333,9 @@ const ArtistDashboard: React.FC = () => {
       ];
       if (offerPrint) {
         variants.push(
-          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A4', price: 2806.70, dimensions: editingProduct.dimensions || '', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: 999 }
+          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: printStocks.A5 },
+          { category: 'Print on Demand', size: 'A4', price: 2806.70, dimensions: editingProduct.dimensions || '', stockQuantity: printStocks.A4 },
+          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: printStocks.A3 }
         );
       }
       formData.append('variants', JSON.stringify(variants));
@@ -652,6 +671,7 @@ const ArtistDashboard: React.FC = () => {
                       />
                       Offer Print on Demand (A5, A4, A3)
                     </label>
+                    {offerPrint && <PrintStockFields values={printStocks} onChange={(values) => { setIsFormDirty(true); setPrintStocks(values); }} />}
                   </div>
                   <div>
                     <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Canvas Sketch Price (₹)</label>
@@ -755,6 +775,15 @@ const ArtistDashboard: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                <InventoryEditor
+                  product={editingProduct}
+                  onSaved={(saved) => {
+                    const next = { ...editingProduct, ...saved } as Product;
+                    setEditingProduct(next);
+                    setProducts((current) => current.map((item) => item._id === next._id ? next : item));
+                  }}
+                />
 
                 <div className="grid gap-6 md:grid-cols-1 border-t dark:border-gray-800 pt-6">
                   <div className="rounded-2xl border dark:border-gray-800 p-4 bg-gray-50 dark:bg-gray-800/50">
@@ -1109,6 +1138,11 @@ const ArtistDashboard: React.FC = () => {
                           const p = product as any;
                           const hasPrints = p.variants && Array.isArray(p.variants) && p.variants.some((v: any) => v.category === 'Print on Demand');
                           setOfferPrint(hasPrints);
+                          setPrintStocks({
+                            A5: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A5')?.stockQuantity ?? 2),
+                            A4: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A4')?.stockQuantity ?? 2),
+                            A3: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A3')?.stockQuantity ?? 2),
+                          });
                           const initialImages: ImageSlot[] = (product.images && product.images.length > 0 ? product.images : [product.imageUrl]).filter(Boolean).map((imgUrl: string, idx: number) => ({
                             id: `existing_${idx}_${Date.now()}`,
                             type: 'url',
@@ -1277,6 +1311,7 @@ const ArtistDashboard: React.FC = () => {
                       />
                       Offer Print on Demand (A5, A4, A3)
                     </label>
+                    {offerPrint && <PrintStockFields values={printStocks} onChange={setPrintStocks} />}
                   </div>
                   <div>
                     <label className="block text-sm font-semibold mb-1 text-gray-700 dark:text-gray-300">Canvas Sketch Price (₹)</label>
@@ -1431,6 +1466,11 @@ const ArtistDashboard: React.FC = () => {
                       const p = product as any;
                       const hasPrints = p.variants && Array.isArray(p.variants) && p.variants.some((v: any) => v.category === 'Print on Demand');
                       setOfferPrint(hasPrints);
+                      setPrintStocks({
+                        A5: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A5')?.stockQuantity ?? 2),
+                        A4: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A4')?.stockQuantity ?? 2),
+                        A3: Number(p.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A3')?.stockQuantity ?? 2),
+                      });
                       const initialImages: ImageSlot[] = (product.images && product.images.length > 0 ? product.images : [product.imageUrl]).filter(Boolean).map((imgUrl: string, idx: number) => ({
                         id: `existing_${idx}_${Date.now()}`,
                         type: 'url',

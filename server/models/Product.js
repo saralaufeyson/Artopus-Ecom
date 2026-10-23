@@ -57,12 +57,15 @@ ProductSchema.index({ subjects: 1 });
 ProductSchema.index({ moods: 1 });
 ProductSchema.index({ tags: 1 });
 
-// Ensure original artworks always have stock 1 or 0 and sync main image URL
+// Keep the original variant and listing-level stock in sync.
 ProductSchema.pre('save', function () {
   if (this.type === 'original-artwork') {
     if (this.stockQuantity > 1) this.stockQuantity = 1;
-    if (this.stockQuantity === 0) this.inventoryStatus = 'sold';
+    const originalVariant = this.variants?.find((variant) => variant.category === 'Original');
+    if (originalVariant) originalVariant.stockQuantity = this.stockQuantity;
   }
+  const hasVariantStock = this.variants?.some((variant) => Number(variant.stockQuantity || 0) > 0);
+  this.inventoryStatus = this.stockQuantity > 0 || hasVariantStock ? 'available' : 'sold';
   if (this.images && this.images.length > 0) {
     this.imageUrl = this.images[0];
   }

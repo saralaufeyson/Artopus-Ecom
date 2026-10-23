@@ -12,6 +12,7 @@ import {
 } from '../utils/cloudinary.js';
 import { notifyRole, notifyUsers } from '../utils/notifications.js';
 import { getUploadedImageUrl, createUploadParser } from '../utils/upload.js';
+import { normalizeInventory } from '../utils/inventory.js';
 
 function getArtistForUser(userId) {
   return Artist.findOne({ userId, isActive: true });
@@ -103,7 +104,7 @@ router.get('/facets', async (req, res, next) => {
           subjects: 1,
           moods: 1,
           tags: 1,
-          availability: { $cond: [{ $gt: ['$stockQuantity', 0] }, 'available', 'sold-out'] },
+          availability: { $cond: [{ $eq: ['$inventoryStatus', 'sold'] }, 'sold-out', 'available'] },
           sizes: { $ifNull: ['$variants.size', []] },
         },
       },
@@ -177,7 +178,9 @@ router.get('/', async (req, res, next) => {
     if (moods.length) conditions.push({ moods: { $in: moods } });
     if (size.length) conditions.push({ 'variants.size': { $in: size } });
     if (availability.length && !(availability.includes('available') && availability.includes('sold-out'))) {
-      conditions.push(availability.includes('available') ? { stockQuantity: { $gt: 0 } } : { stockQuantity: { $lte: 0 } });
+      conditions.push(availability.includes('available')
+        ? { $or: [{ stockQuantity: { $gt: 0 } }, { 'variants.stockQuantity': { $gt: 0 } }] }
+        : { stockQuantity: { $lte: 0 }, variants: { $not: { $elemMatch: { stockQuantity: { $gt: 0 } } } } });
     }
     
     // Advanced price range filtering
@@ -190,7 +193,7 @@ router.get('/', async (req, res, next) => {
 
     // Stock availability filtering
     if (inStock === 'true') {
-      conditions.push({ stockQuantity: { $gt: 0 } });
+      conditions.push({ $or: [{ stockQuantity: { $gt: 0 } }, { 'variants.stockQuantity': { $gt: 0 } }] });
     }
 
     // Enhanced search
@@ -397,6 +400,7 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       outlineSketchPrice,
       coloringPrice,
     } = req.body;
+    const inventory = normalizeInventory(type, stockQuantity, req.body.variants || []);
     const product = await Product.create({
       type,
       title,
@@ -408,7 +412,9 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       imageUrl: normalizedImageUrl || req.body.imageUrl,
       canvasSketchImageUrl: normalizedCanvasImageUrl || req.body.canvasSketchImageUrl,
       images: req.body.images || [],
-      stockQuantity: type === 'original-artwork' ? 1 : Number(stockQuantity || 0),
+      stockQuantity: inventory.stockQuantity,
+      variants: inventory.variants,
+      inventoryStatus: inventory.inventoryStatus,
       artistId,
       artistUserId,
       artistName,
@@ -512,15 +518,65 @@ router.put('/:id', authMiddleware, adminMiddleware, (req, res, next) => {
     if (updates.price) updates.price = Number(updates.price);
     if (updates.printPrice !== undefined) updates.printPrice = Number(updates.printPrice);
     if (updates.canvasSketchPrice !== undefined) updates.canvasSketchPrice = Number(updates.canvasSketchPrice);
-    if (updates.stockQuantity !== undefined) updates.stockQuantity = Number(updates.stockQuantity);
-    // Keep original-artwork stock at most 1
-    if (updates.type === 'original-artwork' && updates.stockQuantity > 1) updates.stockQuantity = 1;
+    const existing = await Product.findById(req.params.id);
+    if (!existing) return res.status(404).json({ message: 'Product not found' });
+    const inventory = normalizeInventory(
+      updates.type || existing.type,
+      updates.stockQuantity ?? existing.stockQuantity,
+      updates.variants ?? existing.variants
+    );
+    updates.stockQuantity = inventory.stockQuantity;
+    updates.variants = inventory.variants;
+    updates.inventoryStatus = inventory.inventoryStatus;
 
-    const p = await Product.findByIdAndUpdate(req.params.id, updates, { new: true });
+    const p = await Product.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
     if (!p) return res.status(404).json({ message: 'Product not found' });
     res.json(p);
   } catch (err) {
     next(err);
+  }
+});
+
+// Admins can update any listing; artists can update inventory for their own listing.
+router.patch('/:id/inventory', authMiddleware, async (req, res, next) => {
+  try {
+    const product = await Product.findById(req.params.id);
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+
+    const currentArtist = req.user.role === 'admin' ? null : await getArtistForUser(req.user._id);
+    const ownsProduct = String(product.artistUserId || '') === String(req.user._id)
+      || (currentArtist && String(product.artistId || '') === String(currentArtist._id));
+    if (req.user.role !== 'admin' && !ownsProduct) {
+      return res.status(403).json({ message: 'Not allowed to update this inventory' });
+    }
+
+    const requestedVariants = Array.isArray(req.body.variants) ? req.body.variants : [];
+    const variants = product.variants.map((variant) => {
+      const requested = requestedVariants.find((candidate) => (
+        (candidate._id && String(candidate._id) === String(variant._id))
+        || (candidate.category === variant.category && String(candidate.size || '') === String(variant.size || ''))
+      ));
+      return {
+        ...variant.toObject(),
+        stockQuantity: requested?.stockQuantity ?? variant.stockQuantity,
+      };
+    });
+    const inventory = normalizeInventory(
+      product.type,
+      req.body.stockQuantity ?? product.stockQuantity,
+      variants
+    );
+    product.stockQuantity = req.body.soldOut ? 0 : inventory.stockQuantity;
+    product.variants = req.body.soldOut
+      ? inventory.variants.map((variant) => ({ ...variant, stockQuantity: 0 }))
+      : inventory.variants;
+    product.inventoryStatus = req.body.soldOut ? 'sold' : inventory.inventoryStatus;
+    // Sold listings remain visible in the shop with a sold-out treatment.
+    product.isActive = true;
+    await product.save();
+    return res.json(product);
+  } catch (error) {
+    return next(error);
   }
 });
 

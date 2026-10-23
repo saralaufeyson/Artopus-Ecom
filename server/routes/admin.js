@@ -10,6 +10,7 @@ import bcrypt from 'bcryptjs';
 import { payoutDecisionSchema, registerSchema } from '../validation/schemas.js';
 import { validate } from '../middleware/validate.js';
 import { notifyUsers } from '../utils/notifications.js';
+import { isArtistRoleEnabled } from '../config/features.js';
 
 const router = express.Router();
 
@@ -78,6 +79,12 @@ router.put('/users/:id', authMiddleware, adminMiddleware, async (req, res, next)
     const { role } = req.body;
     if (!['admin', 'customer', 'artist'].includes(role)) {
       return res.status(400).json({ message: 'Invalid role' });
+    }
+    if (role === 'artist' && !isArtistRoleEnabled()) {
+      return res.status(503).json({
+        message: 'Artist access is temporarily unavailable.',
+        code: 'ARTIST_ROLE_DISABLED',
+      });
     }
 
     const user = await User.findByIdAndUpdate(

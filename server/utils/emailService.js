@@ -186,6 +186,33 @@ class EmailService {
     console.log(`[Email Service] Order confirmation email successfully sent to: ${toEmail} for Order #${details.orderId}`);
   }
 
+  async sendNewOrderNotificationEmail(toEmail, details) {
+    if (!toEmail) return;
+    const transporter = this.getTransporter();
+    const from = this.fromAddress || process.env.SMTP_FROM || 'contact@artopusindia.com';
+    const itemsHtml = details.items.map((item) => `
+      <div style="padding: 10px 0; border-bottom: 1px dashed #e2e8f0;">
+        <strong>${item.quantity}x ${item.title}</strong> (${item.buyerOptionLabel || 'Original'})
+        <span style="float:right">₹${(item.price * item.quantity).toFixed(2)}</span>
+      </div>
+    `).join('');
+
+    await transporter.sendMail({
+      from: `"Artopus Orders" <${from}>`,
+      to: toEmail,
+      subject: `You got an order! #${details.orderId.toString().slice(-6).toUpperCase()}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <h2 style="color: #6366f1;">You got an order!</h2>
+          <p>Payment has been confirmed for the following item${details.items.length === 1 ? '' : 's'}.</p>
+          <div style="background:#f8fafc; padding:15px; border-radius:6px; margin:20px 0;">${itemsHtml}</div>
+          <p><strong>Order ID:</strong> ${details.orderId}</p>
+          <a href="${process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:5173'}${details.dashboardPath || '/admin'}" style="display:inline-block;background:#6366f1;color:white;padding:10px 18px;text-decoration:none;border-radius:6px;font-weight:bold;">View order</a>
+        </div>
+      `,
+    });
+  }
+
   async sendOrderShippedEmail(toEmail, details) {
     if (!toEmail) return;
     const transporter = this.getTransporter();

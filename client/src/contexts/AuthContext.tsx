@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect, type ReactNode } from 'react';
 import axios from 'axios';
+import { ARTIST_ROLE_ENABLED } from '../config/features';
 
 interface User {
   id: string;
@@ -68,6 +69,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       try {
         const res = await axios.get('/api/auth/me');
+        if (res.data?.role === 'artist' && !ARTIST_ROLE_ENABLED) {
+          localStorage.removeItem('token');
+          setToken(null);
+          setUser(null);
+          delete axios.defaults.headers.common['Authorization'];
+          setLoading(false);
+          return;
+        }
         setUser(res.data);
       } catch (err) {
         console.error('Error fetching user:', err);
@@ -93,6 +102,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       const { token: newToken, user: userData } = authResponse;
+      if (userData.role === 'artist' && !ARTIST_ROLE_ENABLED) {
+        return { success: false, error: 'Artist access is temporarily unavailable.' };
+      }
       localStorage.setItem('token', newToken);
       axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
       setToken(newToken);

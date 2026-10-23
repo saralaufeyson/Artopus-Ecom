@@ -21,6 +21,12 @@ Development & Quality
 - Pre-commit hooks are enabled with Husky and lint-staged; run `npm run prepare:hooks` after `npm install` to enable them.
 - CI runs on push/PR and includes lint, audit, tests, and coverage upload. Add `CODECOV_TOKEN` secret to enable Codecov uploads.
 
+Logging:
+- Server logs are emitted as structured JSON to stdout, including request method, path, status, duration, and a generated request ID.
+- The request ID is also returned in the `X-Request-Id` response header. Include it when reporting a failed request so its access and error logs can be correlated.
+- Set `LOG_LEVEL` to a Winston level (`error`, `warn`, `info`, `http`, `verbose`, `debug`, or `silly`) to control log verbosity; the default is `info`.
+- Request query strings and bodies are intentionally excluded from access logs to avoid recording credentials or personal data.
+
 Notes about MongoDB:
 - If you want to use MongoDB Atlas (mongodb+srv), create a new database (or database user) in Atlas and replace `MONGO_URI` in `.env`.
 - If you provide a valid `MONGO_URI` the first connection will create the needed collections automatically.

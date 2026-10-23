@@ -1,7 +1,9 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
 import axios from 'axios';
+import { ARTIST_ROLE_ENABLED } from '../config/features';
 import { toast } from 'react-toastify';
+import InventoryEditor from '../components/InventoryEditor';
  
 const categoryOptions = ['Abstract', 'Landscape', 'Portrait', 'Traditional', 'Modern', 'Spiritual', 'Still Life', 'Floral', 'Other'];
 const mediumOptions = ['Acrylic', 'Oil', 'Watercolor', 'Gouache', 'Mixed Media', 'Charcoal', 'Pencil', 'Ink', 'Digital', 'Other'];
@@ -247,10 +249,11 @@ const AdminDashboard = () => {
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [payoutAccounts, setPayoutAccounts] = useState<any[]>([]);
   const [newProduct, setNewProduct] = useState({ 
-    title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: '', imageUrl: '', canvasSketchImageUrl: '',
+    title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: 'original-artwork', stockQuantity: 1, imageUrl: '', canvasSketchImageUrl: '',
     artistId: '', artistName: '', artistEmail: '',
     medium: '', style: '', colors: [] as string[], subjects: [] as string[], moods: [] as string[], tags: [] as string[], dimensions: '', year: ''
   });
+  const [newPrintStocks, setNewPrintStocks] = useState({ A5: 2, A4: 2, A3: 2 });
   const [newArtist, setNewArtist] = useState({ artistName: '', email: '', penName: '', bio: '', profileImage: '' });
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [, setNewProductImage] = useState<File | null>(null);
@@ -413,6 +416,18 @@ const AdminDashboard = () => {
         formData.append('canvasSketchImage', newCanvasSketchImage);
       }
 
+      const variants: any[] = newProduct.type === 'original-artwork' ? [{
+        category: 'Original', price: Number(newProduct.price), dimensions: newProduct.dimensions, stockQuantity: Math.min(1, newProduct.stockQuantity),
+      }] : [];
+      if (Number(newProduct.printPrice) > 0) {
+        variants.push(
+          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: newPrintStocks.A5 },
+          { category: 'Print on Demand', size: 'A4', price: Number(newProduct.printPrice), dimensions: newProduct.dimensions, stockQuantity: newPrintStocks.A4 },
+          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: newPrintStocks.A3 },
+        );
+      }
+      formData.append('variants', JSON.stringify(variants));
+
       // Append images to FormData preserving order via placeholder strings
       let fileCounter = 0;
       newImagesList.forEach((slot) => {
@@ -432,7 +447,7 @@ const AdminDashboard = () => {
       toast.success('Product added successfully!');
       await fetchData(); // Refresh all data
       setNewProduct({ 
-        title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: '', 
+        title: '', price: '', printPrice: '', canvasSketchPrice: '', description: '', category: '', type: 'original-artwork', stockQuantity: 1,
         imageUrl: '', canvasSketchImageUrl: '',
         artistId: '', artistName: '', artistEmail: '',
         medium: '', style: '', colors: [] as string[], subjects: [] as string[], moods: [] as string[], tags: [] as string[], dimensions: '', year: ''
@@ -566,9 +581,9 @@ const AdminDashboard = () => {
       ];
       if (editingProduct.printPrice && Number(editingProduct.printPrice) > 0) {
         variants.push(
-          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A4', price: Number(editingProduct.printPrice), dimensions: editingProduct.dimensions || '', stockQuantity: 999 },
-          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: 999 }
+          { category: 'Print on Demand', size: 'A5', price: 1234.70, dimensions: '5.8 x 8.3 in', stockQuantity: Number(editingProduct.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A5')?.stockQuantity ?? 2) },
+          { category: 'Print on Demand', size: 'A4', price: Number(editingProduct.printPrice), dimensions: editingProduct.dimensions || '', stockQuantity: Number(editingProduct.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A4')?.stockQuantity ?? 2) },
+          { category: 'Print on Demand', size: 'A3', price: 3144.00, dimensions: '11.7 x 16.5 in', stockQuantity: Number(editingProduct.variants?.find((v: any) => v.category === 'Print on Demand' && v.size === 'A3')?.stockQuantity ?? 2) }
         );
       } else if (editingProduct.variants && Array.isArray(editingProduct.variants)) {
         editingProduct.variants.forEach((v: any) => {
@@ -765,15 +780,17 @@ const AdminDashboard = () => {
           <button onClick={() => setActiveTab('view-products')} className={`admin-nav-button ${activeTab === 'view-products' ? 'active' : ''}`}>Products</button>
           <button onClick={() => setActiveTab('add-product')} className={`admin-nav-button ${activeTab === 'add-product' ? 'active' : ''}`}>Add Product</button>
           <button onClick={() => setActiveTab('view-artists')} className={`admin-nav-button ${activeTab === 'view-artists' ? 'active' : ''}`}>Artists</button>
-          <button onClick={() => setActiveTab('artist-requests')} className={`admin-nav-button ${activeTab === 'artist-requests' ? 'active' : ''}`}>
-            Artist Requests
-            {artistRequests.filter(r => r.status === 'pending').length > 0 && (
-              <span className="ml-2 bg-logo-purple text-white text-[10px] px-1.5 py-0.5 rounded-full">
-                {artistRequests.filter(r => r.status === 'pending').length}
-              </span>
-            )}
-          </button>
-          <button onClick={() => setActiveTab('add-artist')} className={`admin-nav-button ${activeTab === 'add-artist' ? 'active' : ''}`}>Add Artist</button>
+          {ARTIST_ROLE_ENABLED && (
+            <button onClick={() => setActiveTab('artist-requests')} className={`admin-nav-button ${activeTab === 'artist-requests' ? 'active' : ''}`}>
+              Artist Requests
+              {artistRequests.filter(r => r.status === 'pending').length > 0 && (
+                <span className="ml-2 bg-logo-purple text-white text-[10px] px-1.5 py-0.5 rounded-full">
+                  {artistRequests.filter(r => r.status === 'pending').length}
+                </span>
+              )}
+            </button>
+          )}
+          {ARTIST_ROLE_ENABLED && <button onClick={() => setActiveTab('add-artist')} className={`admin-nav-button ${activeTab === 'add-artist' ? 'active' : ''}`}>Add Artist</button>}
           <button onClick={() => setActiveTab('orders')} className={`admin-nav-button ${activeTab === 'orders' ? 'active' : ''}`}>Customer Orders</button>
           <button onClick={() => setActiveTab('withdrawals')} className={`admin-nav-button ${activeTab === 'withdrawals' ? 'active' : ''}`}>Payouts</button>
           <button onClick={() => setActiveTab('admins')} className={`admin-nav-button ${activeTab === 'admins' ? 'active' : ''}`}>Admin Management</button>
@@ -1191,6 +1208,15 @@ const AdminDashboard = () => {
                         </div>
                       </div>
 
+                      <InventoryEditor
+                        product={editingProduct}
+                        onSaved={(saved) => {
+                          const next = { ...editingProduct, ...saved };
+                          setEditingProduct(next);
+                          setProducts((current) => current.map((item) => item._id === next._id ? next : item));
+                        }}
+                      />
+
                       <div className="border-t dark:border-gray-800 pt-6">
                         <label className="block text-sm font-bold text-gray-900 dark:text-white mb-2">Product Images (Original/Print) - Up to 5 Images</label>
                         <ImageSlotsManager 
@@ -1361,6 +1387,18 @@ const AdminDashboard = () => {
                 <option value="original-artwork">Original Artwork</option>
                 <option value="merchandise">Merchandise</option>
               </select>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {newProduct.type === 'original-artwork' && (
+                  <label className="text-xs font-semibold text-gray-600 dark:text-gray-300">Original available (0 or 1)
+                    <input type="number" min="0" max="1" className="admin-input mt-1 w-full" value={newProduct.stockQuantity} onChange={(e) => setNewProduct({ ...newProduct, stockQuantity: Math.min(1, Math.max(0, Number(e.target.value))) })} />
+                  </label>
+                )}
+                {Number(newProduct.printPrice) > 0 && (['A5', 'A4', 'A3'] as const).map((size) => (
+                  <label key={size} className="text-xs font-semibold text-gray-600 dark:text-gray-300">{size} print copies
+                    <input type="number" min="0" className="admin-input mt-1 w-full" value={newPrintStocks[size]} onChange={(e) => setNewPrintStocks({ ...newPrintStocks, [size]: Math.max(0, Number(e.target.value)) })} />
+                  </label>
+                ))}
+              </div>
               
               <div className="form-row border-b pb-4 mb-4">
                 <div className="flex-1">
@@ -1708,7 +1746,11 @@ const AdminDashboard = () => {
                           className="form-select py-2 px-4"
                         >
                           <option value="customer">Customer</option>
-                          <option value="artist">Artist</option>
+                          {(ARTIST_ROLE_ENABLED || user.role === 'artist') && (
+                            <option value="artist" disabled={!ARTIST_ROLE_ENABLED}>
+                              Artist{ARTIST_ROLE_ENABLED ? '' : ' (temporarily disabled)'}
+                            </option>
+                          )}
                           <option value="admin">Admin</option>
                         </select>
                       </td>

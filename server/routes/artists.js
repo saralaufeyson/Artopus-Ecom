@@ -4,6 +4,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { adminMiddleware } from '../middleware/admin.js';
 import { artistSchema } from '../validation/schemas.js';
 import { getOptimizedCloudinaryUrl, isCloudinaryConfigured, uploadAssetToCloudinary } from '../utils/cloudinary.js';
+import { requireArtistRoleEnabled } from '../config/features.js';
 
 const router = express.Router();
 
@@ -56,7 +57,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // POST /api/artists (admin only)
-router.post('/', authMiddleware, adminMiddleware, async (req, res, next) => {
+router.post('/', authMiddleware, adminMiddleware, requireArtistRoleEnabled, async (req, res, next) => {
   try {
     const { error } = artistSchema.validate(req.body);
     if (error) return res.status(400).json({ message: error.details[0].message });

@@ -13,6 +13,7 @@ import { artistProductSchema, artistProfileUpdateSchema, payoutAccountSchema, wa
 import { notifyRole, notifyUsers } from '../utils/notifications.js';
 import { getUploadedImageUrl, createUploadParser } from '../utils/upload.js';
 import { encryptPayoutValue, payoutAccountView } from '../utils/payoutAccount.js';
+import { normalizeInventory } from '../utils/inventory.js';
 
 const router = express.Router();
 const MIN_PAYOUT_AMOUNT = Number(process.env.MIN_PAYOUT_AMOUNT || 100);
@@ -225,6 +226,7 @@ router.post('/products', authMiddleware, artistMiddleware, (req, res, next) => {
     const artist = await getArtistForUser(req.user._id);
     if (!artist) return res.status(404).json({ message: 'Artist profile not found' });
 
+    const inventory = normalizeInventory(req.body.type, req.body.stockQuantity, req.body.variants || []);
     const product = await Product.create({
       ...req.body,
       price: Number(req.body.price),
@@ -232,7 +234,9 @@ router.post('/products', authMiddleware, artistMiddleware, (req, res, next) => {
       canvasSketchPrice: Number(req.body.canvasSketchPrice || 0),
       outlineSketchPrice: Number(req.body.outlineSketchPrice || 0),
       coloringPrice: Number(req.body.coloringPrice || 0),
-      stockQuantity: req.body.type === 'original-artwork' ? 1 : Number(req.body.stockQuantity || 0),
+      stockQuantity: inventory.stockQuantity,
+      variants: inventory.variants,
+      inventoryStatus: inventory.inventoryStatus,
       artistId: artist._id,
       artistUserId: req.user._id,
       artistName: artist.artistName,
@@ -329,6 +333,7 @@ router.put('/products/:id', authMiddleware, artistMiddleware, (req, res, next) =
     const product = await Product.findOne({ _id: req.params.id, artistId: artist._id });
     if (!product) return res.status(404).json({ message: 'Product not found or access denied' });
 
+    const inventory = normalizeInventory(req.body.type, req.body.stockQuantity, req.body.variants || []);
     const updates = {
       ...req.body,
       price: Number(req.body.price),
@@ -336,7 +341,9 @@ router.put('/products/:id', authMiddleware, artistMiddleware, (req, res, next) =
       canvasSketchPrice: Number(req.body.canvasSketchPrice || 0),
       outlineSketchPrice: Number(req.body.outlineSketchPrice || 0),
       coloringPrice: Number(req.body.coloringPrice || 0),
-      stockQuantity: req.body.type === 'original-artwork' ? 1 : Number(req.body.stockQuantity || 0),
+      stockQuantity: inventory.stockQuantity,
+      variants: inventory.variants,
+      inventoryStatus: inventory.inventoryStatus,
       images: req.body.images || [],
       approvalStatus: 'pending', // Re-verify upon edits
     };

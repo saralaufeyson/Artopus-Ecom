@@ -12,7 +12,6 @@ import { authMiddleware } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { validateCoupon, recordCouponUsage } from '../utils/coupon.js';
 import { createIntentSchema } from '../validation/schemas.js';
-import { sendArtistOrderNotification } from '../utils/email.js';
 import { emailService } from '../utils/emailService.js';
 import { calculateTax } from '../utils/tax.js';
 import { sendSMS } from '../utils/sms.js';
@@ -26,6 +25,7 @@ import {
   validatePhonePeCallback,
 } from '../utils/phonepe.js';
 import { notifyRole, notifyUsers } from '../utils/notifications.js';
+import { getAvailableStock, getPrintSize, getVariantForOption, hasAnyStock, isOriginalOption } from '../utils/inventory.js';
 
 const router = express.Router();
 
@@ -169,16 +169,37 @@ function resolveBuyerOption(product, buyerOption = 'painting') {
 }
 
 async function sendArtistNotifications(order) {
+  const artistIds = order.items.map((item) => item.artistId).filter(Boolean);
+  const artists = artistIds.length
+    ? await Artist.find({ _id: { $in: artistIds } }).select('email')
+    : [];
+  const artistEmailById = new Map(artists.map((artist) => [String(artist._id), artist.email]));
+  const itemsByArtistEmail = new Map();
   for (const item of order.items) {
-    if (item.artistEmail) {
-      sendArtistOrderNotification(item.artistEmail, {
-        orderId: order._id,
-        itemTitle: item.title,
-        quantity: item.quantity,
-        price: item.price,
-      }).catch((error) => console.error('Silent fail on artist email:', error));
-    }
+    const recipient = item.artistEmail || artistEmailById.get(String(item.artistId || ''));
+    if (!recipient) continue;
+    const email = recipient.toLowerCase();
+    itemsByArtistEmail.set(email, [...(itemsByArtistEmail.get(email) || []), item]);
   }
+
+  const adminUsers = await User.find({ role: 'admin' }).select('email');
+  const adminEmails = new Set(adminUsers.map((user) => user.email).filter(Boolean));
+  if (process.env.ADMIN_EMAIL) adminEmails.add(process.env.ADMIN_EMAIL);
+
+  await Promise.allSettled([
+    ...[...itemsByArtistEmail.entries()].map(([email, items]) => (
+      emailService.sendNewOrderNotificationEmail(email, {
+        orderId: order._id,
+        items,
+        dashboardPath: '/artist-dashboard',
+      })
+    )),
+    ...[...adminEmails].map((email) => emailService.sendNewOrderNotificationEmail(email, {
+      orderId: order._id,
+      items: order.items,
+      dashboardPath: '/admin',
+    })),
+  ]);
 }
 
 async function sendOrderCreatedNotifications(order) {
@@ -402,6 +423,67 @@ async function recordCouponUsageIfNecessary(order) {
   }
 }
 
+async function decrementItemInventory(product, item, orderId, session = null) {
+  const options = { new: true, ...(session ? { session } : {}) };
+
+  if (product.type === 'original-artwork' && isOriginalOption(item.buyerOption)) {
+    const update = {
+      $set: { stockQuantity: 0 },
+      $unset: { reservedBy: 1, reservationExpiresAt: 1 },
+    };
+    if (product.variants?.some((variant) => variant.category === 'Original')) {
+      update.$set['variants.$[variant].stockQuantity'] = 0;
+      options.arrayFilters = [{ 'variant.category': 'Original' }];
+    }
+    return Product.findOneAndUpdate(
+      { _id: item.productId, inventoryStatus: 'reserved', reservedBy: orderId, reservationExpiresAt: { $gt: new Date() } },
+      update,
+      options
+    );
+  }
+
+  const selectedVariant = getVariantForOption(product, item.buyerOption);
+  if (selectedVariant) {
+    const size = getPrintSize(item.buyerOption);
+    const variantMatch = {
+      category: selectedVariant.category,
+      ...(size ? { size: { $regex: `^${size}$`, $options: 'i' } } : {}),
+      stockQuantity: { $gte: item.quantity },
+    };
+    return Product.findOneAndUpdate(
+      { _id: item.productId, variants: { $elemMatch: variantMatch } },
+      { $inc: { 'variants.$[variant].stockQuantity': -item.quantity } },
+      { ...options, arrayFilters: [{ 'variant._id': selectedVariant._id, 'variant.stockQuantity': { $gte: item.quantity } }] }
+    );
+  }
+
+  return Product.findOneAndUpdate(
+    { _id: item.productId, stockQuantity: { $gte: item.quantity } },
+    { $inc: { stockQuantity: -item.quantity } },
+    options
+  );
+}
+
+async function refreshInventoryStatus(product, session = null) {
+  product.inventoryStatus = hasAnyStock(product) ? 'available' : 'sold';
+  // Keep sold listings active so the shop can show them in greyscale.
+  product.isActive = true;
+  await product.save(session ? { session } : undefined);
+}
+
+async function restoreItemInventory(productId, quantity, buyerOption) {
+  const product = await Product.findById(productId);
+  if (!product) return;
+  if (product.type === 'original-artwork' && isOriginalOption(buyerOption)) {
+    product.stockQuantity = 1;
+  } else {
+    const variant = getVariantForOption(product, buyerOption);
+    if (variant) variant.stockQuantity += quantity;
+    else product.stockQuantity += quantity;
+  }
+  await refreshInventoryStatus(product);
+}
+
 async function fulfillOrderWithoutTransaction(order) {
   if (!order || order.status === 'succeeded') return order;
 
@@ -410,9 +492,7 @@ async function fulfillOrderWithoutTransaction(order) {
     const product = await Product.findById(item.productId);
     if (!product) {
       // Rollback previous updates
-      for (const comp of completedItems) {
-        await Product.findByIdAndUpdate(comp.productId, { $inc: { stockQuantity: comp.quantity } });
-      }
+      for (const comp of completedItems) await restoreItemInventory(comp.productId, comp.quantity, comp.buyerOption);
       await releaseOriginalReservations(order._id);
       order.status = 'failed';
       order.statusHistory.push({ status: 'failed', note: 'Product not found' });
@@ -420,26 +500,12 @@ async function fulfillOrderWithoutTransaction(order) {
       return order;
     }
 
-    const isOriginalVariant = !item.buyerOption || item.buyerOption === 'original' || item.buyerOption === 'painting';
-    const shouldDecrementStock = product.type !== 'original-artwork' || isOriginalVariant;
-
-    if (shouldDecrementStock) {
-      const isReservedOriginal = product.type === 'original-artwork' && isOriginalVariant;
-      const updatedProduct = await Product.findOneAndUpdate(
-        isReservedOriginal
-          ? { _id: item.productId, inventoryStatus: 'reserved', reservedBy: order._id, reservationExpiresAt: { $gt: new Date() } }
-          : { _id: item.productId, stockQuantity: { $gte: item.quantity } },
-        isReservedOriginal
-          ? { $set: { stockQuantity: 0, inventoryStatus: 'sold', isActive: false }, $unset: { reservedBy: 1, reservationExpiresAt: 1 } }
-          : { $inc: { stockQuantity: -item.quantity } },
-        { new: true }
-      );
+    {
+      const updatedProduct = await decrementItemInventory(product, item, order._id);
 
       if (!updatedProduct) {
         // Rollback previous updates
-        for (const comp of completedItems) {
-          await Product.findByIdAndUpdate(comp.productId, { $inc: { stockQuantity: comp.quantity } });
-        }
+        for (const comp of completedItems) await restoreItemInventory(comp.productId, comp.quantity, comp.buyerOption);
         await releaseOriginalReservations(order._id);
         order.status = 'failed';
         order.statusHistory.push({ status: 'failed', note: 'Insufficient stock' });
@@ -447,12 +513,8 @@ async function fulfillOrderWithoutTransaction(order) {
         return order;
       }
 
-      const hasPrints = updatedProduct.variants && updatedProduct.variants.some(v => v.category === 'Print on Demand');
-      if (updatedProduct.type === 'original-artwork' && updatedProduct.stockQuantity === 0 && !hasPrints) {
-        updatedProduct.isActive = false;
-        await updatedProduct.save();
-      }
-      completedItems.push({ productId: item.productId, quantity: item.quantity });
+      await refreshInventoryStatus(updatedProduct);
+      completedItems.push({ productId: item.productId, quantity: item.quantity, buyerOption: item.buyerOption });
     }
   }
 
@@ -504,20 +566,8 @@ async function fulfillOrderWithTransaction(order) {
         return order;
       }
 
-      const isOriginalVariant = !item.buyerOption || item.buyerOption === 'original' || item.buyerOption === 'painting';
-      const shouldDecrementStock = product.type !== 'original-artwork' || isOriginalVariant;
-
-      if (shouldDecrementStock) {
-        const isReservedOriginal = product.type === 'original-artwork' && isOriginalVariant;
-        const updatedProduct = await Product.findOneAndUpdate(
-          isReservedOriginal
-            ? { _id: item.productId, inventoryStatus: 'reserved', reservedBy: orderInSession._id, reservationExpiresAt: { $gt: new Date() } }
-            : { _id: item.productId, stockQuantity: { $gte: item.quantity } },
-          isReservedOriginal
-            ? { $set: { stockQuantity: 0, inventoryStatus: 'sold', isActive: false }, $unset: { reservedBy: 1, reservationExpiresAt: 1 } }
-            : { $inc: { stockQuantity: -item.quantity } },
-          { session, new: true }
-        );
+      {
+        const updatedProduct = await decrementItemInventory(product, item, orderInSession._id, session);
 
         if (!updatedProduct) {
           await session.abortTransaction();
@@ -534,11 +584,7 @@ async function fulfillOrderWithTransaction(order) {
           return order;
         }
 
-        const hasPrints = updatedProduct.variants && updatedProduct.variants.some(v => v.category === 'Print on Demand');
-        if (updatedProduct.type === 'original-artwork' && updatedProduct.stockQuantity === 0 && !hasPrints) {
-          updatedProduct.isActive = false;
-          await updatedProduct.save({ session });
-        }
+        await refreshInventoryStatus(updatedProduct, session);
       }
     }
 
@@ -587,12 +633,20 @@ async function buildCheckoutContext(items) {
       return { error: `Product ${item.productId} not available` };
     }
 
+    if (product.inventoryStatus === 'sold') {
+      return { error: `${product.title} is sold out` };
+    }
+
     const isBuyingOriginal = item.buyerOption === 'original' || item.buyerOption === 'painting' || !item.buyerOption;
-    if (product.type === 'original-artwork' && isBuyingOriginal && product.stockQuantity < 1) {
+    if (product.type === 'original-artwork' && isBuyingOriginal && getAvailableStock(product, item.buyerOption) < item.quantity) {
       return { error: `The original painting for ${product.title} is sold out` };
     }
 
-    if (product.type === 'merchandise' && product.stockQuantity < item.quantity) {
+    if (!isBuyingOriginal && getAvailableStock(product, item.buyerOption) < item.quantity) {
+      return { error: `Insufficient stock for ${product.title} (${item.buyerOption})` };
+    }
+
+    if (product.type === 'merchandise' && !getVariantForOption(product, item.buyerOption) && product.stockQuantity < item.quantity) {
       return { error: `Insufficient stock for ${product.title}` };
     }
 

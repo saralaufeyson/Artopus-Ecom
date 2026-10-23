@@ -30,6 +30,8 @@ interface Product {
   dimensions?: string;
   year?: string;
   videoUrl?: string;
+  variants?: Array<{ _id?: string; size?: string; category: string; price: number; dimensions?: string; stockQuantity?: number }>;
+  inventoryStatus?: 'available' | 'reserved' | 'sold';
 }
 
 interface Review {
@@ -49,6 +51,7 @@ interface ResolvedOption {
   price: number;
   dimensions: string;
   getImage: (product: Product) => string;
+  stockQuantity: number;
 }
 
 type BuyerOption = string;
@@ -120,7 +123,7 @@ const ProductDetails: React.FC = () => {
   const resolvedOptions = React.useMemo<ResolvedOption[]>(() => {
     if (!product) return [];
 
-    const p = product as Product & { variants?: Array<{ size?: string; category?: string; price?: number; dimensions?: string }> };
+    const p = product;
     if (p.variants && p.variants.length > 0) {
       const opts: ResolvedOption[] = p.variants.map((v) => {
         const key = v.size ? `print-${v.size.toLowerCase()}` : 'painting';
@@ -131,6 +134,7 @@ const ProductDetails: React.FC = () => {
           price: v.price || 0,
           dimensions: v.dimensions ? v.dimensions.toLowerCase() : '',
           getImage: (prod: Product) => prod.imageUrl,
+          stockQuantity: Number(v.stockQuantity || 0),
         };
       });
       if (product.canvasSketchPrice && product.canvasSketchPrice > 0) {
@@ -140,15 +144,16 @@ const ProductDetails: React.FC = () => {
           price: product.canvasSketchPrice,
           dimensions: '',
           getImage: (prod: Product) => prod.canvasSketchImageUrl || prod.imageUrl,
+          stockQuantity: Number(product.stockQuantity || 0),
         });
       }
       return opts;
     }
 
     return [
-      { key: 'painting', label: 'Original Artwork', price: product.price, dimensions: product.dimensions ? product.dimensions.toLowerCase() : '', getImage: (prod: Product) => prod.imageUrl },
-      { key: 'outline-sketch', label: 'Outline Sketch', price: product.outlineSketchPrice || 0, dimensions: product.dimensions ? product.dimensions.toLowerCase() : '', getImage: (prod: Product) => prod.imageUrl },
-      { key: 'colored-version', label: 'Colored Version', price: product.coloringPrice || 0, dimensions: '', getImage: (prod: Product) => prod.canvasSketchImageUrl || prod.imageUrl },
+      { key: 'painting', label: 'Original Artwork', price: product.price, dimensions: product.dimensions ? product.dimensions.toLowerCase() : '', getImage: (prod: Product) => prod.imageUrl, stockQuantity: Number(product.stockQuantity || 0) },
+      { key: 'outline-sketch', label: 'Outline Sketch', price: product.outlineSketchPrice || 0, dimensions: product.dimensions ? product.dimensions.toLowerCase() : '', getImage: (prod: Product) => prod.imageUrl, stockQuantity: Number(product.stockQuantity || 0) },
+      { key: 'colored-version', label: 'Colored Version', price: product.coloringPrice || 0, dimensions: '', getImage: (prod: Product) => prod.canvasSketchImageUrl || prod.imageUrl, stockQuantity: Number(product.stockQuantity || 0) },
     ].filter((option) => option.key === 'painting' || option.price > 0);
   }, [product]);
 
@@ -165,7 +170,8 @@ const ProductDetails: React.FC = () => {
 
         setProduct(productRes.data);
         if (productRes.data.variants && productRes.data.variants.length > 0) {
-          setSelectedOption(productRes.data.variants[0].size ? `print-${productRes.data.variants[0].size.toLowerCase()}` : 'original');
+          const firstAvailable = productRes.data.variants.find((variant: any) => Number(variant.stockQuantity || 0) > 0) || productRes.data.variants[0];
+          setSelectedOption(firstAvailable.size ? `print-${firstAvailable.size.toLowerCase()}` : 'painting');
         }
         setReviews(reviewsRes.data.reviews || []);
         setReviewSummary(reviewsRes.data.summary || { averageRating: 0, totalReviews: 0 });
@@ -184,6 +190,8 @@ const ProductDetails: React.FC = () => {
 
   const selectedOptionData = resolvedOptions.find((option: ResolvedOption) => option.key === selectedOption) || resolvedOptions[0];
   const selectedPrice = selectedOptionData ? selectedOptionData.price : 0;
+  const isProductSoldOut = product?.inventoryStatus === 'sold';
+  const selectedStock = isProductSoldOut ? 0 : (selectedOptionData?.stockQuantity ?? 0);
   const isAlreadyInCart = product && cart?.some((item) => item.id === `${product._id}::${selectedOption}`);
 
   const handleAddToCart = () => {
@@ -413,16 +421,18 @@ const ProductDetails: React.FC = () => {
                     key={option.key}
                     type="button"
                     onClick={() => setSelectedOption(option.key)}
+                    disabled={isProductSoldOut || option.stockQuantity <= 0}
                     className={`p-4 rounded-xl border text-left transition-all ${
                       selectedOption === option.key
                         ? 'border-logo-purple bg-logo-purple/5 shadow-sm'
                         : 'border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700'
-                    }`}
+                    } ${isProductSoldOut || option.stockQuantity <= 0 ? 'cursor-not-allowed opacity-50 grayscale' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <span className="font-semibold text-sm md:text-base text-gray-900 dark:text-white block">{option.label}</span>
                         {option.dimensions && <span className="text-xs text-gray-500 dark:text-gray-400 block mt-0.5 font-normal">{option.dimensions}</span>}
+                        <span className="text-xs text-gray-500">{!isProductSoldOut && option.stockQuantity > 0 ? `${option.stockQuantity} available` : 'Sold out'}</span>
                       </div>
                       <span className="text-logo-purple font-semibold text-sm md:text-base">
                         ₹{option.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -457,8 +467,8 @@ const ProductDetails: React.FC = () => {
               </div>
               <div className="flex justify-between text-sm">
                 <span className="font-semibold text-gray-500">Stock Status:</span>
-                <span className={`font-bold px-2 py-0.5 rounded text-xs ${(product.stockQuantity ?? 0) > 0 ? 'bg-green-100 text-green-700 dark:bg-green-950/20 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-950/20 dark:text-red-400'}`}>
-                  {(product.stockQuantity ?? 0) > 0 ? 'In Stock (Available)' : 'Sold Out'}
+                <span className={`font-bold px-2 py-0.5 rounded text-xs ${selectedStock > 0 ? 'bg-green-100 text-green-700 dark:bg-green-950/20 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-950/20 dark:text-red-400'}`}>
+                  {selectedStock > 0 ? `In Stock (${selectedStock} available)` : 'Sold Out'}
                 </span>
               </div>
               {product.videoUrl && (
@@ -503,7 +513,7 @@ const ProductDetails: React.FC = () => {
               </div>
             </div>
 
-            {(product.stockQuantity ?? 0) > 0 ? (
+            {selectedStock > 0 ? (
               isAlreadyInCart ? (
                 <Link
                   to="/cart"

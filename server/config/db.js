@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import logger from '../utils/logger.js';
 
 let connectionPromise;
 
@@ -10,7 +11,7 @@ export async function connectDB(mongoUri) {
   if (!connectionPromise) {
     connectionPromise = mongoose.connect(mongoUri)
       .then(() => {
-        console.log('MongoDB connected');
+        logger.info('MongoDB connected');
       })
       .catch((error) => {
         connectionPromise = undefined;
