@@ -60,6 +60,8 @@ interface Metrics {
   monthlySales?: Array<{ _id: { year: number; month: number }; revenue: number; orders: number }>;
   topProducts?: Array<{ _id: string; title: string; unitsSold: number; revenue: number }>;
   topViewedProducts?: Array<{ _id: string; title: string; views: number }>;
+  productViews?: Array<{ _id: string; title: string; views: number }>;
+  artworkViewStats?: { total: number; today: number; last7Days: number; last30Days: number };
   savedCollections?: number;
   averageOrderValue?: number;
   conversionRate?: number;
@@ -246,6 +248,8 @@ const AdminDashboard = () => {
   const [artists, setArtists] = useState<Artist[]>([]);
   const [artistRequests, setArtistRequests] = useState<ArtistRequest[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const productViewCounts = new Map(metrics?.productViews?.map(({ _id, views }) => [_id, views]));
+  const displayProductViews = (id: string) => metrics?.productViews ? (productViewCounts.get(id) || 0).toLocaleString('en-IN') : '—';
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [payoutAccounts, setPayoutAccounts] = useState<any[]>([]);
   const [newProduct, setNewProduct] = useState({ 
@@ -840,6 +844,25 @@ const AdminDashboard = () => {
               </div>
             </div>
 
+            <section className="mt-8" aria-labelledby="artwork-views-title">
+              <h4 id="artwork-views-title" className="admin-sub-title mb-2">Artwork Views</h4>
+              <p className="mb-4 text-sm text-gray-500">Recorded artwork page views, including repeat visits. Today uses India time (IST); other periods are rolling. These are not unique visitors.</p>
+              <div className="metrics-grid">
+                {([
+                  ['All time', metrics.artworkViewStats?.total],
+                  ['Today (IST)', metrics.artworkViewStats?.today],
+                  ['Past 7 days', metrics.artworkViewStats?.last7Days],
+                  ['Past 30 days', metrics.artworkViewStats?.last30Days],
+                ] as const).map(([label, count]) => (
+                  <div key={label} className="metric-card">
+                    <p className="metric-label">{label}</p>
+                    <p className="metric-value">{count?.toLocaleString('en-IN') ?? '—'}</p>
+                  </div>
+                ))}
+              </div>
+              {!metrics.artworkViewStats && <p role="status" className="mt-2 text-sm text-gray-500">Artwork view statistics are unavailable.</p>}
+            </section>
+
             <div className="grid lg:grid-cols-2 gap-8 mt-8">
               <div className="p-6 rounded-2xl bg-gray-50 dark:bg-gray-800">
                 <h4 className="admin-sub-title mb-4">Sales Trend</h4>
@@ -881,11 +904,12 @@ const AdminDashboard = () => {
                 <h4 className="admin-sub-title mb-4">Most Viewed Products</h4>
                 <div className="space-y-3">
                   {(metrics.topViewedProducts || []).map((product) => (
-                    <div key={product._id} className="flex items-center justify-between">
+                    <div key={product._id} className="flex items-center justify-between gap-3">
                       <span>{product.title}</span>
-                      <span className="font-bold">{product.views} views</span>
+                      <span className="font-bold whitespace-nowrap">{product.views.toLocaleString('en-IN')} views</span>
                     </div>
                   ))}
+                  {metrics.topViewedProducts?.length === 0 && <p className="text-sm text-gray-500">No artwork views recorded yet.</p>}
                 </div>
               </div>
             </div>
@@ -919,6 +943,7 @@ const AdminDashboard = () => {
                 <button type="button" onClick={() => setProductView('grid')} className={`rounded-lg px-3 py-2 text-sm font-bold ${productView === 'grid' ? 'bg-logo-purple text-white' : 'border border-gray-200 dark:border-gray-700'}`}>Grid</button>
               </div>
             </div>
+            <p className="mb-4 text-sm text-gray-500">Views are all-time recorded artwork page visits, including repeat visits.{!metrics?.productViews && ' View counts are unavailable.'}</p>
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 p-3">
               <label className="inline-flex items-center gap-2 text-sm font-semibold">
                 <input type="checkbox" checked={products.length > 0 && selectedProductIds.length === products.length} onChange={toggleAllProducts} className="h-4 w-4 accent-logo-purple" />
@@ -937,6 +962,7 @@ const AdminDashboard = () => {
                     <th>Type</th>
                     <th>Status</th>
                     <th>Stock</th>
+                    <th>Views</th>
                     <th>Price</th>
                     <th>Actions</th>
                   </tr>
@@ -959,6 +985,7 @@ const AdminDashboard = () => {
                         </span>
                       </td>
                       <td>{p.stockQuantity}</td>
+                      <td>{displayProductViews(p._id)}</td>
                       <td>₹{p.price}</td>
                       <td>
                         <button 
@@ -1015,6 +1042,7 @@ const AdminDashboard = () => {
                   <div className="space-y-3 p-4">
                     <div className="flex items-start justify-between gap-3"><div><h4 className="font-bold">{p.title}</h4><p className="text-xs capitalize text-gray-500">{p.type.replace('-', ' ')}</p></div><span className="text-sm font-bold">₹{p.price}</span></div>
                     <div className="flex items-center justify-between text-xs text-gray-500"><span>Stock: {p.stockQuantity}</span><span className="capitalize">{p.approvalStatus || 'approved'}</span></div>
+                    <p className="text-sm text-gray-500">Views: {displayProductViews(p._id)}</p>
                     <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setIsFormDirty(false); setEditingProduct({ ...p, colors: normalizeValues(p.colors), subjects: normalizeValues(p.subjects), moods: normalizeValues(p.moods, true), tags: normalizeValues(p.tags, true) }); const initialImages: ImageSlot[] = (p.images && p.images.length > 0 ? p.images : [p.imageUrl]).filter(Boolean).map((imgUrl: string, idx: number) => ({ id: `existing_${idx}_${Date.now()}`, type: 'url', url: imgUrl })); setEditingImagesList(initialImages); }} className="action-btn edit-btn">Edit</button><button type="button" onClick={() => handleDeleteProduct(p._id)} className="action-btn delete-btn">Delete</button></div>
                   </div>
                 </article>

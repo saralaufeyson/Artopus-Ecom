@@ -13,7 +13,14 @@ const router = express.Router();
 // GET /api/metrics - admin only
 router.get('/', authMiddleware, adminMiddleware, async (req, res, next) => {
   try {
-    const [products, orders, users, grossSales, lowStockProducts, pageViews, walletTransactions, monthlySales, topProducts, topViewedProducts, savedCollections] = await Promise.all([
+    const now = new Date(Date.now());
+    const day = 24 * 60 * 60 * 1000;
+    const indiaOffset = 330 * 60 * 1000;
+    const indiaDate = new Date(now.getTime() + indiaOffset);
+    const today = new Date(Date.UTC(indiaDate.getUTCFullYear(), indiaDate.getUTCMonth(), indiaDate.getUTCDate()) - indiaOffset);
+    const since7Days = new Date(now.getTime() - 7 * day);
+    const since30Days = new Date(now.getTime() - 30 * day);
+    const [products, orders, users, grossSales, lowStockProducts, pageViews, walletTransactions, monthlySales, topProducts, artworkViews, savedCollections] = await Promise.all([
       Product.countDocuments(),
       Order.countDocuments(),
       User.countDocuments(),
@@ -55,27 +62,23 @@ router.get('/', authMiddleware, adminMiddleware, async (req, res, next) => {
       PageView.aggregate([
         { $match: { product: { $exists: true, $ne: null } } },
         {
-          $group: {
-            _id: '$product',
-            views: { $sum: 1 },
-          },
-        },
-        { $sort: { views: -1 } },
-        { $limit: 5 },
-        {
-          $lookup: {
-            from: 'products',
-            localField: '_id',
-            foreignField: '_id',
-            as: 'product',
-          },
-        },
-        { $unwind: '$product' },
-        {
-          $project: {
-            _id: 1,
-            views: 1,
-            title: '$product.title',
+          $facet: {
+            totals: [{
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                today: { $sum: { $cond: [{ $and: [{ $gte: ['$createdAt', today] }, { $lte: ['$createdAt', now] }] }, 1, 0] } },
+                last7Days: { $sum: { $cond: [{ $and: [{ $gte: ['$createdAt', since7Days] }, { $lte: ['$createdAt', now] }] }, 1, 0] } },
+                last30Days: { $sum: { $cond: [{ $and: [{ $gte: ['$createdAt', since30Days] }, { $lte: ['$createdAt', now] }] }, 1, 0] } },
+              },
+            }],
+            products: [
+              { $group: { _id: '$product', views: { $sum: 1 } } },
+              { $sort: { views: -1, _id: 1 } },
+              { $lookup: { from: 'products', localField: '_id', foreignField: '_id', as: 'product' } },
+              { $unwind: '$product' },
+              { $project: { _id: 1, views: 1, title: '$product.title' } },
+            ],
           },
         },
       ]),
@@ -89,6 +92,8 @@ router.get('/', authMiddleware, adminMiddleware, async (req, res, next) => {
     const paidOrdersCount = await Order.countDocuments({ status: { $in: ['succeeded', 'shipped', 'delivered'] } });
     const averageOrderValue = paidOrdersCount ? Number(((grossSales[0]?.total || 0) / paidOrdersCount).toFixed(2)) : 0;
     const conversionRate = pageViews ? Number(((paidOrdersCount / pageViews) * 100).toFixed(2)) : 0;
+    const { total = 0, today: todayViews = 0, last7Days = 0, last30Days = 0 } = artworkViews[0]?.totals[0] || {};
+    const productViews = artworkViews[0]?.products || [];
 
     res.json({
       products,
@@ -101,7 +106,9 @@ router.get('/', authMiddleware, adminMiddleware, async (req, res, next) => {
       walletTransactions,
       monthlySales,
       topProducts,
-      topViewedProducts,
+      topViewedProducts: productViews.slice(0, 5),
+      productViews,
+      artworkViewStats: { total, today: todayViews, last7Days, last30Days },
       savedCollections,
       averageOrderValue,
       conversionRate,

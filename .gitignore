@@ -33,7 +33,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 /docs
-/e2e
+# Browser test source and fixtures must be checked in for CI.
 # ======================
 # Vite
 # ======================
@@ -79,6 +79,7 @@ server/tests/*
 !server/tests/original.reservation.test.js
 !server/tests/commerce.policy.test.js
 !server/tests/catalog.format.test.js
+!server/tests/metrics.views.test.js
 server/scripts/
 Policies.txt
 Terms_and_Conditions_Artopus_India.md

@@ -19,7 +19,9 @@
     "test:policy": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/commerce.policy.test.js",
     "lint:policy": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/commercePolicy.js routes/returns.js routes/orders.js utils/commercePolicy.js models/CommercePolicy.js models/Return.js models/Product.js validation/schemas.js tests/commerce.policy.test.js --max-warnings=0",
     "test:catalog": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/catalog.format.test.js",
-    "lint:catalog": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/products.js tests/catalog.format.test.js --max-warnings=0"
+    "lint:catalog": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/products.js tests/catalog.format.test.js --max-warnings=0",
+    "test:metrics": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/metrics.views.test.js",
+    "lint:metrics": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/metrics.js tests/metrics.views.test.js --max-warnings=0"
   },
   "keywords": [],
   "author": "",

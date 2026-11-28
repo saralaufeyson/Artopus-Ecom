@@ -29,6 +29,10 @@ jobs:
       run: npm run lint:catalog --prefix server
     - name: Run isolated read-only catalog format regressions
       run: npm run test:catalog --prefix server
+    - name: Lint admin view statistics
+      run: npm run lint:metrics --prefix server
+    - name: Run isolated admin view statistics regressions
+      run: npm run test:metrics --prefix server
     - name: Install client dependencies
       run: npm ci --prefix client --include=dev --ignore-scripts
     - name: Lint commerce client changes
@@ -39,6 +43,10 @@ jobs:
       run: npm run build --prefix client
     - name: Install browser regression dependencies
       run: npm ci --include=dev --ignore-scripts
+    - name: Verify commerce tests are tracked and discoverable
+      run: |
+        git ls-files --error-unmatch e2e/commerce-policy.spec.ts e2e/storefront.spec.ts
+        npx playwright test --config playwright.commerce.config.ts --list
     - name: Install Chromium
       run: npx playwright install --with-deps chromium
     - name: Run mocked desktop and mobile commerce regressions
@@ -57,18 +65,22 @@ jobs:
       run: npm ci --prefix client --include=dev --ignore-scripts
     - name: Lint shared UI changes
       run: npm run lint:ui --prefix client
+    - name: Verify UI tests and fixtures are tracked and discoverable
+      run: |
+        git ls-files --error-unmatch e2e/ui-consistency.spec.ts e2e/admin-views.spec.ts e2e/fixtures/ui.cjs
+        npx playwright test --config playwright.ui.config.ts --list
     - name: Install Chromium
       run: npx playwright install --with-deps chromium
     - name: Test customer, admin and artist UI with isolated API fixtures
       run: npx playwright test --config playwright.ui.config.ts
   test:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
       with:
-        node-version: lts/*
+        node-version: 22
     - name: Install dependencies
       run: npm ci
     - name: Install Playwright Browsers

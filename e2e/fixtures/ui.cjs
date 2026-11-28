@@ -1,0 +1,61 @@
+// Isolated presentation fixtures. Every API and external image request is intercepted.
+const fs = require('node:fs');
+const address = { street: 'Fixture street', city: 'Bengaluru', state: 'Karnataka', zip: '560064', country: 'India' };
+const product = { _id: 'art', title: 'Autumn', description: 'An isolated artwork fixture for UI checks.', imageUrl: '/ui-fixture-art', images: ['/ui-fixture-art'], type: 'original-artwork', category: 'Landscape', artistId: 'artist', artistName: 'Fixture artist', price: 1000, stockQuantity: 1, inventoryStatus: 'available', isActive: true, approvalStatus: 'approved', medium: 'Acrylic', dimensions: '12 × 16 in', style: 'Nature', variants: [ { _id: 'original', category: 'Original', price: 1000, stockQuantity: 1 }, { _id: 'print', category: 'Print on Demand', size: 'A4', price: 250, stockQuantity: 2 } ] };
+const products = [product, { ...product, _id: 'print-art', title: 'Art print fixture', stockQuantity: 0, variants: [product.variants[1]] }];
+const cart = [{ id: 'art::print-a4', productId: 'art', title: product.title, buyerOption: 'print-a4', buyerOptionLabel: 'A4 Print', image: product.imageUrl, price: 250, quantity: 1, type: product.type, stockQuantity: 2 }];
+const policy = { version: 'ui-test-policy', operationalApproved: true, processingMinDays: 2, processingMaxDays: 5, deliveryMinDays: 5, deliveryMaxDays: 7, refundInitiationBusinessDays: 5, grievanceAcknowledgementHours: 48, grievanceResolutionMonths: 1 };
+const order = { _id: 'order', customer: { name: 'Fixture buyer', email: 'buyer@test.invalid' }, items: [{ _id: 'line', productId: 'art', title: 'Autumn', price: 250, quantity: 1, buyerOption: 'print-a4', buyerOptionLabel: 'A4 Print' }], subtotal: 250, taxAmount: 0, totalAmount: 349, status: 'delivered', paymentProvider: 'phonepe', shippingAddress: address, shippingAmount: 99, policyVersion: policy.version, policySnapshot: policy, createdAt: '2026-11-20T10:00:00Z', deliveredAt: '2026-11-27T10:00:00Z' };
+const returnRequest = { _id: 'request-reference-12345678901234567890', orderId: { _id: 'order' }, kind: 'discretionary', reason: { label: 'Changed mind' }, description: 'Fixture request for a single print.', requestedAmount: 250, approvedAmount: 0, status: 'requested', manualReview: false, reverseShippingPayer: 'customer', createdAt: '2026-11-28T10:00:00Z', acknowledgementDueAt: '2026-11-30T10:00:00Z', resolutionDueAt: '2026-12-28T10:00:00Z' };
+const artist = { _id: 'artist', userId: 'artist-user', artistName: 'Fixture artist', email: 'artist@test.invalid', bio: 'Artist biography fixture.', profileImage: '/ui-fixture-art', socialLinks: {}, artCategories: ['Landscape'], isActive: true, dateOfJoining: '2026-01-01T00:00:00Z', walletBalance: 0, lifetimeEarnings: 0, totalWithdrawn: 0 };
+const metrics = { products: 2, orders: 1, users: 1, grossSales: 349, pageViews: 4, artworkViewStats: { total: 4, today: 1, last7Days: 3, last30Days: 4 }, productViews: [{ _id: 'art', title: 'Autumn', views: 4 }], averageOrderValue: 349, conversionRate: 25, savedCollections: 1, statusCounts: [{ _id: 'delivered', count: 1 }], lowStockProducts: [product], monthlySales: [{ _id: { year: 2026, month: 11 }, revenue: 349, orders: 1 }], topProducts: [{ _id: 'art', title: 'Autumn', unitsSold: 1, revenue: 250 }], topViewedProducts: [{ _id: 'art', title: 'Autumn', views: 4 }], walletTransactions: [] };
+async function fixtureUi(page, { role = 'guest', theme = 'light', imagePath, filledCart = true } = {}) {
+  const requests = [];
+  await page.addInitScript(({ role, theme, address, cart }) => {
+    if (sessionStorage.getItem('ui-fixture-initialized')) return;
+    sessionStorage.setItem('ui-fixture-initialized', '1');
+    localStorage.setItem('artopus-theme', theme);
+    if (role !== 'guest') localStorage.setItem('token', 'isolated-ui-token');
+    localStorage.setItem('cart', JSON.stringify(cart));
+    sessionStorage.setItem('checkout-address', JSON.stringify(address));
+  }, { role, theme, address, cart: filledCart && role !== 'admin' && role !== 'artist' ? cart : [] });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return route.abort();
+    const path = url.pathname;
+    if (path === '/ui-fixture-art') return route.fulfill(imagePath ? { contentType: 'image/jpeg', body: fs.readFileSync(imagePath) } : { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#c9b9a5"/></svg>' });
+    if (!path.startsWith('/api/')) return route.continue();
+    requests.push({ method: route.request().method(), path, body: route.request().postData() });
+    const json = (data) => route.fulfill({ json: data });
+    if (path === '/api/payments/quote') return json({ fingerprint: 'a'.repeat(64), subtotal: 250, discountAmount: 0, taxAmount: 0, shippingAmount: 99, totalAmount: 349, canPay: true, items: [{ title: product.title, buyerOptionLabel: 'A4 Print', quantity: 1, purchasePolicy: { discretionaryEligible: true, customTimeline: '' } }] });
+    if (path === '/api/page-views') return json({});
+    if (route.request().method() !== 'GET') return route.fulfill({ status: 405, json: { message: 'UI review never mutates server data or starts payments.' } });
+    if (path === '/api/auth/me') return json({ id: role === 'artist' ? 'artist-user' : role, name: 'Fixture buyer', email: 'buyer@test.invalid', role, shippingAddress: address });
+    if (path === '/api/commerce-policy') return json(policy);
+    if (path === '/api/notifications') return json({ notifications: [], unreadCount: 0 });
+    if (path === '/api/collections') return json([{ _id: 'wishlist', name: 'Wishlist', isDefault: true, items: [product] }]);
+    if (path === '/api/products/facets') return json({ categories: ['Landscape'], artists: [{ value: 'artist', label: artist.artistName }], mediums: ['Acrylic'], styles: ['Nature'], colors: [], subjects: [], moods: [], sizes: ['A4'], availability: ['available'] });
+    if (path === '/api/products') return json({ data: products, pagination: { total: 2, page: 1, limit: 12, pages: 1 } });
+    if (path === '/api/products/admin') return json(products);
+    if (path === '/api/products/art') return json(product);
+    if (path === '/api/products/art/related') return json([products[1]]);
+    if (path === '/api/reviews/product/art') return json({ reviews: [], summary: { averageRating: 0, totalReviews: 0 } });
+    if (path === '/api/reviews/mine') return json([]);
+    if (['/api/orders/my-orders', '/api/orders/admin/orders', '/api/orders'].includes(path)) return json([order]);
+    if (path === '/api/orders/order') return json(order);
+    if (path === '/api/payments/phonepe/status/order') return json({ order, providerStatus: 'succeeded' });
+    if (path === '/api/metrics') return json(metrics);
+    if (path === '/api/admin/users') return json([{ _id: 'admin', name: 'Fixture administrator', email: 'admin@test.invalid', role: 'admin', createdAt: '2026-01-01T00:00:00Z' }]);
+    if (path === '/api/admin/artists') return json([artist]);
+    if (['/api/admin/withdrawals','/api/admin/payout-accounts','/api/artist-requests'].includes(path)) return json([]);
+    if (path === '/api/returns') return json([returnRequest]);
+    if (path === '/api/returns/config/reasons') return json({ reasons: [{ code: 'changed_mind', label: 'Changed mind', kind: 'discretionary' }, { code: 'damaged', label: 'Damaged product', kind: 'statutory' }, { code: 'other_grievance', label: 'General grievance', kind: 'grievance' }] });
+    if (path === '/api/returns/eligibility/order') return json({ items: [{ orderItemId: 'line', title: 'Autumn', buyerOptionLabel: 'A4 Print', quantity: 1, availableQuantity: 1, discretionary: { eligible: true, deadline: '2026-12-04T18:29:59Z' } }] });
+    if (path === '/api/artists/artist' || path === '/api/artist-portal/profile') return json(artist);
+    if (path === '/api/artist-portal/dashboard') return json({ artist, stats: { grossSales: 0, lifetimeEarnings: 0, totalWithdrawn: 0 } });
+    if (path === '/api/artist-portal/wallet') return json({ artist, wallet: { balance: 0 }, payoutAccount: null, transactions: [], minimumPayoutAmount: 100 });
+    return route.fulfill({ status: 404, json: { message: `Unmocked UI endpoint: ${path}` } });
+  });
+  return requests;
+}
+module.exports = { fixtureUi, product, products, order, policy, address, cart };
