@@ -22,13 +22,13 @@ test('Webhook idempotency: repeated events do not double-process order', async (
   const uniqueEmail = `idembuyer+${Date.now()}@test.com`;
   const reg = await request(app).post('/api/auth/register').send({ name: 'Buyer', email: uniqueEmail, password: 'password123' });
   const token = reg.body.token;
-  const ci = await request(app).post('/api/payments/create-intent').set('Authorization', `Bearer ${token}`).send({ items: [{ productId: prod._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '1', country: 'X' } });
+  const ci = await request(app).post('/api/payments/create-intent').set('Authorization', `Bearer ${token}`).send({ items: [{ productId: prod._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
   expect(ci.status).toBe(200);
   const orderId = ci.body.orderId;
-  const paymentIntentId = (await Order.findById(orderId)).paymentIntentId;
+  const order = await Order.findById(orderId);
 
   // Send webhook twice
-  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: paymentIntentId } } });
+  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: order.paymentIntentId, currency: 'inr', amount_received: Math.round(order.totalAmount * 100) } } });
   const r1 = await request(app).post('/api/payments/webhook').set('Content-Type', 'application/json').send(event);
   expect(r1.status).toBe(200);
   const r2 = await request(app).post('/api/payments/webhook').set('Content-Type', 'application/json').send(event);

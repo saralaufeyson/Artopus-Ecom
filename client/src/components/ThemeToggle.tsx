@@ -9,11 +9,7 @@ const ThemeToggle: React.FC = () => {
   return (
     <button
       onClick={toggleTheme}
-      className={`p-2 rounded-full transition-all duration-300 ${
-        isDark 
-          ? 'bg-gray-800 hover:bg-gray-700 text-yellow-400 shadow-lg shadow-yellow-400/10' 
-          : 'bg-gray-100 hover:bg-gray-200 text-gray-700 shadow-md'
-      }`}
+      className="app-theme-toggle"
       aria-label="Toggle theme"
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >

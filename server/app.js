@@ -22,6 +22,7 @@ import taxRoutes from './routes/taxes.js';
 import returnsRoutes from './routes/returns.js';
 import couponRoutes from './routes/coupons.js';
 import notificationRoutes from './routes/notifications.js';
+import commercePolicyRoutes from './routes/commercePolicy.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { connectDB } from './config/db.js';
@@ -75,6 +76,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 // Stripe webhook needs raw body on that route only
 app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
+app.use('/api/payments/phonepe/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 
 app.use(async (req, res, next) => {
@@ -107,6 +109,7 @@ app.use('/api/taxes', taxRoutes);
 app.use('/api/returns', returnsRoutes);
 app.use('/api/coupons', couponRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/commerce-policy', commercePolicyRoutes);
 
 app.get('/api/health', (req, res) => res.json({ status: 'Backend running 🚀' }));
 

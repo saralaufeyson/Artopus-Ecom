@@ -27,11 +27,13 @@ build/
 # ======================
 # Logs
 # ======================
+/logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-
+/docs
+/e2e
 # ======================
 # Vite
 # ======================
@@ -70,7 +72,13 @@ coverage/
 /playwright/.auth/
 artwork_pricing.json
 test.artworks.json
-server/tests/
+server/tests/*
+!server/tests/env.cjs
+!server/tests/payments.safety.test.js
+!server/tests/phonepe.contract.test.js
+!server/tests/original.reservation.test.js
+!server/tests/commerce.policy.test.js
+!server/tests/catalog.format.test.js
 server/scripts/
 Policies.txt
 Terms_and_Conditions_Artopus_India.md

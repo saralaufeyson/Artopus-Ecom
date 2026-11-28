@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { Heart, ShoppingBag, Star, Award, Truck, ShieldCheck, RotateCcw, Share2 } from 'lucide-react';
+import { Heart, ShoppingBag, Star, Share2 } from 'lucide-react';
 import { CartContext } from '../contexts/CartContext';
 import { AuthContext } from '../contexts/AuthContext';
 import { useCollections } from '../contexts/CollectionsContext';
 import { toast } from 'react-toastify';
 import { getOptimizedImageUrl } from '../utils/image';
 import ProductCard from '../components/ProductCard';
+import { deliveryEstimate, optionReturnText, useCommercePolicy } from '../utils/commercePolicy';
 
 interface Product {
   _id: string;
@@ -22,6 +23,9 @@ interface Product {
   images?: string[];
   description: string;
   type: string;
+  isCustom?: boolean;
+  isPersonalized?: boolean;
+  customTimeline?: string;
   category?: string;
   stockQuantity?: number;
   artistId?: string;
@@ -30,7 +34,7 @@ interface Product {
   dimensions?: string;
   year?: string;
   videoUrl?: string;
-  variants?: Array<{ _id?: string; size?: string; category: string; price: number; dimensions?: string; stockQuantity?: number }>;
+  variants?: Array<{ _id?: string; size?: string; category: string; price: number; dimensions?: string; stockQuantity?: number; isCustom?: boolean; isPersonalized?: boolean; customTimeline?: string }>;
   inventoryStatus?: 'available' | 'reserved' | 'sold';
 }
 
@@ -66,6 +70,7 @@ const toTitleCase = (str: string) => {
 };
 
 const ProductDetails: React.FC = () => {
+  const policy = useCommercePolicy();
   const { id } = useParams<{ id: string }>();
   const [product, setProduct] = useState<Product | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -126,7 +131,7 @@ const ProductDetails: React.FC = () => {
     const p = product;
     if (p.variants && p.variants.length > 0) {
       const opts: ResolvedOption[] = p.variants.map((v) => {
-        const key = v.size ? `print-${v.size.toLowerCase()}` : 'painting';
+        const key = v.category === 'Original' ? 'painting' : v.size ? `print-${v.size.toLowerCase()}` : 'print';
         const label = v.category === 'Original' ? 'Original Artwork' : `${v.size?.toUpperCase()} Print`;
         return {
           key,
@@ -164,14 +169,14 @@ const ProductDetails: React.FC = () => {
         setLoading(true);
         const [productRes, reviewsRes] = await Promise.all([
           axios.get(`/api/products/${id}`),
-          axios.get(`/api/reviews/product/${id}`),
+          axios.get(`/api/reviews/product/${id}`).catch(() => ({ data: { reviews: [], summary: { averageRating: 0, totalReviews: 0 } } })),
           axios.post('/api/page-views', { page: 'product-details', productId: id }).catch(() => null),
         ]);
 
         setProduct(productRes.data);
         if (productRes.data.variants && productRes.data.variants.length > 0) {
           const firstAvailable = productRes.data.variants.find((variant: any) => Number(variant.stockQuantity || 0) > 0) || productRes.data.variants[0];
-          setSelectedOption(firstAvailable.size ? `print-${firstAvailable.size.toLowerCase()}` : 'painting');
+          setSelectedOption(firstAvailable.category === 'Original' ? 'painting' : firstAvailable.size ? `print-${firstAvailable.size.toLowerCase()}` : 'print');
         }
         setReviews(reviewsRes.data.reviews || []);
         setReviewSummary(reviewsRes.data.summary || { averageRating: 0, totalReviews: 0 });
@@ -208,6 +213,7 @@ const ProductDetails: React.FC = () => {
         productId: product._id,
         image: getOptimizedImageUrl(selectedOptionData.getImage(product)),
         price: selectedPrice,
+        stockQuantity: selectedStock,
         buyerOption: resolveBuyerOption(selectedOption),
         buyerOptionLabel: selectedOptionData.label,
       });
@@ -325,7 +331,7 @@ const ProductDetails: React.FC = () => {
                   ORIGINAL
                 </span>
                 <span className="bg-green-100 text-green-700 dark:bg-green-950/30 dark:text-green-400 px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider">
-                  PRINTS AVAILABLE
+                  {product.variants?.some((v) => v.category === 'Print on Demand' && Number(v.stockQuantity) > 0) ? 'PRINTS AVAILABLE' : 'ORIGINAL ARTWORK'}
                 </span>
               </div>
             )}
@@ -339,12 +345,14 @@ const ProductDetails: React.FC = () => {
               </Link>
             )}
 
+            {reviewSummary.totalReviews > 0 && (
             <div className="flex items-center gap-1.5 mb-6 text-xs text-gray-500 dark:text-gray-400 font-normal">
               <Star size={14} className="text-amber-400 fill-amber-400" />
               <span>{reviewSummary.averageRating || 0} / 5</span>
               <span className="text-gray-400 dark:text-gray-500">·</span>
               <span className="text-gray-500 dark:text-gray-400">{reviewSummary.totalReviews} reviews</span>
             </div>
+            )}
 
             <div className="mb-6">
               <span className="text-xs text-gray-500 dark:text-gray-400 font-normal block mb-0.5">
@@ -481,37 +489,16 @@ const ProductDetails: React.FC = () => {
               )}
             </div>
 
-            {/* Visual Trust System Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
-              <div className="flex gap-3 p-4 rounded-xl border border-gray-150 dark:border-border-dark bg-gray-50/50 dark:bg-background-card-dark/40">
-                <Award className="text-logo-purple shrink-0 animate-pulse-slow" size={20} />
-                <div>
-                  <h4 className="text-xs font-bold text-gray-900 dark:text-text-dark-primary mb-0.5">Authenticity Guaranteed</h4>
-                  <p className="text-[10px] text-gray-550 dark:text-text-dark-secondary leading-snug">Original works include a signed Certificate of Authenticity by the artist.</p>
-                </div>
-              </div>
-              <div className="flex gap-3 p-4 rounded-xl border border-gray-150 dark:border-border-dark bg-gray-50/50 dark:bg-background-card-dark/40">
-                <Truck className="text-logo-purple shrink-0" size={20} />
-                <div>
-                  <h4 className="text-xs font-bold text-gray-900 dark:text-text-dark-primary mb-0.5">Premium Art Insured Shipping</h4>
-                  <p className="text-[10px] text-gray-550 dark:text-text-dark-secondary leading-snug">Secure packing in custom wooden crates/heavy tubes. Delivered in 10-14 days.</p>
-                </div>
-              </div>
-              <div className="flex gap-3 p-4 rounded-xl border border-gray-150 dark:border-border-dark bg-gray-50/50 dark:bg-background-card-dark/40">
-                <RotateCcw className="text-logo-purple shrink-0" size={20} />
-                <div>
-                  <h4 className="text-xs font-bold text-gray-900 dark:text-text-dark-primary mb-0.5">7-Day Easy Returns</h4>
-                  <p className="text-[10px] text-gray-550 dark:text-text-dark-secondary leading-snug">Not completely in love? We offer hassle-free return shipping and processing.</p>
-                </div>
-              </div>
-              <div className="flex gap-3 p-4 rounded-xl border border-gray-150 dark:border-border-dark bg-gray-50/50 dark:bg-background-card-dark/40">
-                <ShieldCheck className="text-logo-purple shrink-0" size={20} />
-                <div>
-                  <h4 className="text-xs font-bold text-gray-900 dark:text-text-dark-primary mb-0.5">Secure Transaction</h4>
-                  <p className="text-[10px] text-gray-550 dark:text-text-dark-secondary leading-snug">SSL encrypted checkout processing powered by PhonePe and Stripe protocols.</p>
-                </div>
-              </div>
+            <div className="space-y-3 text-sm mb-8">
+              <p><strong>Shipping: ₹99 per order, GST inclusive.</strong> India only, subject to serviceability.</p>
+              <p>{deliveryEstimate(policy)}</p>
+              <p>Artopus bears applicable reverse shipping costs for damaged, defective, incorrect or materially misrepresented products. Statutory remedies, including for late delivery, remain available.</p>
+              <Link className="underline" to="/return-refund-cancellation-policy">Read returns and cancellation terms</Link>
             </div>
+
+                <p className="text-sm mb-3" data-testid="option-return-policy">{optionReturnText(product, selectedOption,
+                product.variants?.find((v) => v.category === 'Original' ? ['painting', 'original'].includes(selectedOption) : (v.size ? `print-${v.size.toLowerCase()}` : 'print') === selectedOption))}</p>
+              {(product.isCustom || product.isPersonalized || product.variants?.some((v) => (v.size ? `print-${v.size.toLowerCase()}` : 'painting') === selectedOption && (v.isCustom || v.isPersonalized))) && <p className="text-sm mb-3">Custom timeline: {product.variants?.find((v) => (v.size ? `print-${v.size.toLowerCase()}` : 'painting') === selectedOption)?.customTimeline || product.customTimeline || 'Contact Artopus to confirm before purchase.'}</p>}
 
             {selectedStock > 0 ? (
               isAlreadyInCart ? (
@@ -523,7 +510,7 @@ const ProductDetails: React.FC = () => {
                   Go to Cart
                 </Link>
               ) : (
-                <button
+              <button
                   onClick={handleAddToCart}
                   className="w-full md:w-auto bg-logo-purple text-white px-8 py-3 rounded-xl font-bold text-sm hover:opacity-90 active:scale-95 transition-all shadow-md shadow-logo-purple/10 flex items-center justify-center gap-2 cursor-pointer"
                 >

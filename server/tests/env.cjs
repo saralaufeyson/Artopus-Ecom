@@ -1,0 +1,23 @@
+// Set before importing app.js/dotenv. Tests must never inherit live service credentials.
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  JWT_SECRET: 'artopus-isolated-tests-only',
+  MONGO_URI: 'mongodb://127.0.0.1:1/artopus-test-not-connected',
+  ENABLE_MOCK_PAYMENTS: 'false',
+  CHECKOUT_RESERVATION_DURATION_SECONDS: '1200',
+  PHONEPE_CLIENT_ID: '',
+  PHONEPE_CLIENT_SECRET: '',
+  PHONEPE_CLIENT_VERSION: '',
+  PHONEPE_ENV: 'SANDBOX',
+  PHONEPE_CALLBACK_USERNAME: '',
+  PHONEPE_CALLBACK_PASSWORD: '',
+  STRIPE_SECRET_KEY: '',
+  STRIPE_WEBHOOK_SECRET: '',
+  TWILIO_ACCOUNT_SID: '',
+  TWILIO_AUTH_TOKEN: '',
+  RESEND_API_KEY: '',
+  CLOUDINARY_CLOUD_NAME: 'artopus-isolated-tests',
+  CLOUDINARY_API_KEY: 'test-only-cloudinary-key',
+  CLOUDINARY_API_SECRET: 'test-only-cloudinary-secret',
+  LOG_LEVEL: 'error',
+});

@@ -103,23 +103,24 @@ const Cart: React.FC = () => {
                 </div>
                 <div className="flex justify-between text-gray-600 dark:text-gray-400">
                   <span>Shipping</span>
-                  <span className="text-green-600 font-medium">Free</span>
+                  <span>₹99.00 per order (GST inclusive)</span>
                 </div>
                 <div className="flex justify-between text-gray-600 dark:text-gray-400">
-                  <span>Estimated Tax</span>
-                  <span>₹0.00</span>
+                  <span>Product tax</span>
+                  <span>Calculated at checkout</span>
                 </div>
               </div>
 
               <div className="border-t border-gray-100 dark:border-gray-800 pt-6 mb-8">
                 <div className="flex justify-between items-end">
-                  <span className="text-lg font-bold text-gray-900 dark:text-white">Total Amount</span>
+                  <span className="text-lg font-bold text-gray-900 dark:text-white">Estimate before product tax</span>
                   <span className="text-3xl font-black text-logo-purple">
-                    ₹{getSubtotal().toFixed(2)}
+                    ₹{(getSubtotal() + 99).toFixed(2)}
                   </span>
                 </div>
               </div>
 
+              <p className="text-sm mb-4">India only, subject to serviceability. Final payable total is confirmed at checkout. Returns depend on the purchased option; see the <Link className="underline" to="/return-refund-cancellation-policy">return policy</Link>.</p>
               <Link to="/checkout" className="checkout-btn-large">
                 Proceed to Secure Checkout
               </Link>

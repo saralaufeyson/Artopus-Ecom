@@ -5,6 +5,9 @@ const ProductSchema = new mongoose.Schema(
     type: { type: String, enum: ['original-artwork', 'merchandise'], required: true },
     title: { type: String, required: true },
     description: { type: String, required: true },
+    isCustom: { type: Boolean, default: false },
+    isPersonalized: { type: Boolean, default: false },
+    customTimeline: { type: String, default: '' },
     price: { type: Number, required: true, min: 0 },
     category: { type: String, required: true },
     imageUrl: { type: String, required: true },
@@ -35,6 +38,9 @@ const ProductSchema = new mongoose.Schema(
       type: [
         {
           category: { type: String, required: true },
+          isCustom: { type: Boolean, default: false },
+          isPersonalized: { type: Boolean, default: false },
+          customTimeline: { type: String, default: '' },
           size: { type: String },
           price: { type: Number },
           dimensions: { type: String },

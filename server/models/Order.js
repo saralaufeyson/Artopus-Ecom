@@ -9,6 +9,16 @@ const OrderItemSchema = new mongoose.Schema({
   artistId: { type: mongoose.Schema.Types.ObjectId, ref: 'Artist' },
   buyerOption: { type: String, enum: ['painting', 'original', 'print', 'canvas-sketch', 'print-a5', 'print-a4', 'print-a3', 'outline-sketch', 'colored-version'], default: 'painting' },
   buyerOptionLabel: { type: String },
+  purchasePolicy: { type: mongoose.Schema.Types.Mixed },
+  lineSubtotal: Number,
+  lineDiscount: Number,
+  lineTax: Number,
+  lineTotal: Number,
+  claimedReturnQuantity: { type: Number, default: 0 },
+  cancelledQuantity: { type: Number, default: 0 },
+  dispatchedAt: Date,
+  deliveredAt: Date,
+  productionStartedAt: Date,
 });
 
 const AddressSchema = new mongoose.Schema({
@@ -30,8 +40,23 @@ const OrderSchema = new mongoose.Schema(
     taxRate: { type: Number, default: 0, min: 0, max: 1 },
     taxAmount: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, required: true },
+    shippingAmount: Number,
+    shippingTaxTreatment: String,
+    shippingTaxAmount: { type: Number, default: null },
+    policyVersion: String,
+    policySnapshot: { type: mongoose.Schema.Types.Mixed },
+    totalBreakdown: { type: mongoose.Schema.Types.Mixed },
+    quotedShippingAddress: { type: mongoose.Schema.Types.Mixed },
+    deliveredAt: Date,
+    dispatchedAt: Date,
+    cancellationStatus: String,
+    shippingRefundReserved: { type: Boolean, default: false },
+    verifiedRefundPaise: { type: Number, default: 0 },
+    claimedRefundPaise: { type: Number, default: 0 },
     paymentIntentId: { type: String, required: true },
     paymentProvider: { type: String, enum: ['stripe', 'phonepe', 'mock'], default: 'mock' },
+    // Cross-process claim: callbacks and status polling must not fulfill the same order twice.
+    paymentProcessing: { type: Boolean, default: false, select: false },
     status: { type: String, enum: ['created', 'succeeded', 'failed', 'shipped', 'delivered'], default: 'created' },
     shippingAddress: { type: AddressSchema, required: true },
     expectedDeliveryDate: { type: Date },
@@ -47,7 +72,7 @@ const OrderSchema = new mongoose.Schema(
       default: [],
     },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 export default mongoose.model('Order', OrderSchema);

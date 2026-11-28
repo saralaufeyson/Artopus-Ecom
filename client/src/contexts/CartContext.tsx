@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, type ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { toast } from 'react-toastify';
 
 type BuyerOption = string;
@@ -25,6 +25,7 @@ interface CartContextType {
   removeFromCart: (id: string) => void;
   updateQuantity: (id: string, quantity: number) => boolean;
   clearCart: () => void;
+  consumePaidOrder: (orderId: string) => void;
   getSubtotal: () => number;
   getTotalItems: () => number;
 }
@@ -115,6 +116,21 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
     return success;
   };
 
+  const consumePaidOrder = useCallback((orderId: string) => {
+    const key = `pending-cart:${orderId}`;
+    const saved = localStorage.getItem(key);
+    if (!saved || localStorage.getItem(`consumed-cart:${orderId}`)) return;
+    let purchased: Array<{ id: string; quantity: number }>;
+    try { purchased = JSON.parse(saved); } catch { return; }
+    if (!Array.isArray(purchased)) return;
+    localStorage.setItem(`consumed-cart:${orderId}`, 'true');
+    localStorage.removeItem(key);
+    setCart((current) => current.flatMap((item) => {
+      const paidQuantity = purchased.filter((entry) => entry.id === item.id).reduce((sum, entry) => sum + entry.quantity, 0);
+      return item.quantity > paidQuantity ? [{ ...item, quantity: item.quantity - paidQuantity }] : [];
+    }));
+  }, []);
+
   const clearCart = () => {
     setCart([]);
   };
@@ -128,7 +144,7 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
   };
 
   return (
-    <CartContext.Provider value={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, getSubtotal, getTotalItems }}>
+    <CartContext.Provider value={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, consumePaidOrder, getSubtotal, getTotalItems }}>
       {children}
     </CartContext.Provider>
   );

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import express from 'express';
 import Stripe from 'stripe';
 import mongoose from 'mongoose';
@@ -13,6 +14,7 @@ import { validate } from '../middleware/validate.js';
 import { validateCoupon, recordCouponUsage } from '../utils/coupon.js';
 import { createIntentSchema } from '../validation/schemas.js';
 import { emailService } from '../utils/emailService.js';
+import { getCommercePolicy, money, policyError, purchasedOptionPolicy, SHIPPING_PAISE, validateShippingAddress } from '../utils/commercePolicy.js';
 import { calculateTax } from '../utils/tax.js';
 import { sendSMS } from '../utils/sms.js';
 import {
@@ -49,7 +51,30 @@ if (process.env.NODE_ENV === 'test') {
 }
 
 export function setStripeForTests(obj) {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Test-only Stripe override');
   stripe = obj;
+}
+
+const PAID_STATUSES = ['succeeded', 'shipped', 'delivered'];
+
+function isMockPaymentEnabled() {
+  return process.env.ENABLE_MOCK_PAYMENTS === 'true'
+    && ['development', 'test'].includes(process.env.NODE_ENV);
+}
+
+function matchesPaymentAmount(order, amount) {
+  return Number.isSafeInteger(amount) && amount >= 0
+    && amount === Math.round(order.totalAmount * 100);
+}
+
+async function markPaymentFailed(orderId) {
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, status: 'created', paymentProcessing: { $ne: true } },
+    { $set: { status: 'failed' }, $push: { statusHistory: { status: 'failed', note: 'Payment unsuccessful' } } },
+    { new: true }
+  );
+  if (order) await releaseOriginalReservations(order._id);
+  return order || Order.findById(orderId);
 }
 
 function getReservationDurationMs() {
@@ -99,12 +124,6 @@ async function reserveOriginals(order) {
     reservedProductIds.push(item.productId);
   }
   return true;
-}
-
-function buildExpectedDeliveryDate() {
-  const expectedDeliveryDate = new Date();
-  expectedDeliveryDate.setDate(expectedDeliveryDate.getDate() + 7);
-  return expectedDeliveryDate;
 }
 
 function resolveBuyerOption(product, buyerOption = 'painting') {
@@ -485,7 +504,7 @@ async function restoreItemInventory(productId, quantity, buyerOption) {
 }
 
 async function fulfillOrderWithoutTransaction(order) {
-  if (!order || order.status === 'succeeded') return order;
+  if (!order || PAID_STATUSES.includes(order.status)) return order;
 
   const completedItems = [];
   for (const item of order.items) {
@@ -531,7 +550,7 @@ async function fulfillOrderWithoutTransaction(order) {
 }
 
 async function fulfillOrderWithTransaction(order) {
-  if (!order || order.status === 'succeeded') return order;
+  if (!order || PAID_STATUSES.includes(order.status)) return order;
 
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -544,7 +563,7 @@ async function fulfillOrderWithTransaction(order) {
       return null;
     }
 
-    if (orderInSession.status === 'succeeded') {
+    if (PAID_STATUSES.includes(orderInSession.status)) {
       await session.commitTransaction();
       session.endSession();
       return orderInSession;
@@ -601,31 +620,49 @@ async function fulfillOrderWithTransaction(order) {
     await sendOrderPaidSMSNotifications(orderInSession).catch(err => console.error('SMS notification error:', err));
     return orderInSession;
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
+    if (session.inTransaction()) await session.abortTransaction();
+    await session.endSession();
     throw error;
   }
 }
 
 async function fulfillOrder(order) {
-  if (process.env.NODE_ENV === 'test') {
-    return fulfillOrderWithoutTransaction(order);
-  }
+  if (!order) return order;
+  const claimedOrder = await Order.findOneAndUpdate(
+    { _id: order._id, status: { $in: ['created', 'failed'] }, paymentProcessing: { $ne: true } },
+    { $set: { paymentProcessing: true } },
+    { new: true }
+  );
+  if (!claimedOrder) return Order.findById(order._id);
 
   try {
-    return await fulfillOrderWithTransaction(order);
-  } catch (error) {
-    console.warn('Transaction failed, falling back to non-transactional order fulfillment:', error.message);
-    return await fulfillOrderWithoutTransaction(order);
+    try {
+      return await fulfillOrderWithTransaction(claimedOrder);
+    } catch (error) {
+      // Standalone MongoDB cannot start transactions. Never replay an uncertain/failed commit.
+      if (error.code !== 20 || !/Transaction numbers are only allowed/.test(error.message)) throw error;
+      return await fulfillOrderWithoutTransaction(claimedOrder);
+    }
+  } finally {
+    await Order.updateOne({ _id: order._id }, { $set: { paymentProcessing: false } });
   }
 }
 
-async function buildCheckoutContext(items) {
+async function buildCheckoutContext(rawItems) {
+  const grouped = new Map();
+  for (const item of rawItems) {
+    const option = isOriginalOption(item.buyerOption) ? 'painting' : item.buyerOption;
+    const key = `${item.productId}:${option}`;
+    const previous = grouped.get(key);
+    grouped.set(key, { ...item, buyerOption: option, quantity: item.quantity + (previous?.quantity || 0) });
+  }
+  const items = [...grouped.values()];
   const ids = items.map((item) => item.productId);
   const products = await Product.find({ _id: { $in: ids }, isActive: true });
   const productMap = new Map(products.map((product) => [product._id.toString(), product]));
   let total = 0;
   const orderItems = [];
+  const requiredStock = new Map();
 
   for (const item of items) {
     const product = productMap.get(item.productId);
@@ -650,6 +687,15 @@ async function buildCheckoutContext(items) {
       return { error: `Insufficient stock for ${product.title}` };
     }
 
+    if (product.variants?.length && (item.buyerOption === 'print' || item.buyerOption?.startsWith('print-'))
+      && !getVariantForOption(product, item.buyerOption)) return { error: 'The selected print format is unavailable.' };
+    const variant = getVariantForOption(product, item.buyerOption);
+    const stockKey = `${product._id}:${variant?._id || 'listing'}`;
+    const quantityRequired = (requiredStock.get(stockKey) || 0) + item.quantity;
+    requiredStock.set(stockKey, quantityRequired);
+    if (quantityRequired > getAvailableStock(product, item.buyerOption)) return { error: 'Combined quantity exceeds available stock for this purchased option.' };
+    const purchasePolicy = purchasedOptionPolicy(product, item.buyerOption);
+    if (purchasePolicy.isCustom && !purchasePolicy.customTimeline.trim()) return { error: 'Contact Artopus to confirm the custom production and delivery timeline before purchase.' };
     const buyerOption = resolveBuyerOption(product, item.buyerOption);
     total += buyerOption.unitPrice * item.quantity;
     orderItems.push({
@@ -661,48 +707,84 @@ async function buildCheckoutContext(items) {
       artistId: product.artistId,
       buyerOption: item.buyerOption || 'painting',
       buyerOptionLabel: buyerOption.label,
+      purchasePolicy,
     });
   }
 
   return { total, orderItems };
 }
 
+async function buildQuote(body, userId) {
+  const { items, shippingAddress, couponCode } = body;
+  validateShippingAddress(shippingAddress);
+  const policy = await getCommercePolicy();
+  const checkoutContext = await buildCheckoutContext(items);
+  if (checkoutContext.error) throw policyError(checkoutContext.error);
+  const { total, orderItems } = checkoutContext;
+  let discountAmount = 0;
+  let couponId = null;
+  let appliedCouponCode = null;
+  if (couponCode) {
+    const result = await validateCoupon(couponCode, total, userId, orderItems);
+    if (!result.valid) throw policyError(result.message);
+    discountAmount = money(result.discount);
+    couponId = result.coupon.id;
+    appliedCouponCode = couponCode.toUpperCase().trim();
+  }
+  const subtotalAfterDiscount = money(total - discountAmount);
+  const taxAmount = await calculateTax(subtotalAfterDiscount, shippingAddress.state);
+  const taxRate = subtotalAfterDiscount > 0 ? taxAmount / subtotalAfterDiscount : 0;
+  // Shipping is a gross, GST-inclusive charge. Never add an assumed shipping tax.
+  const shippingAmount = SHIPPING_PAISE / 100;
+  const shippingTaxAmount = policy.accountantConfirmed && policy.shippingGstRate !== null
+    ? money(shippingAmount - shippingAmount / (1 + policy.shippingGstRate / 100)) : null;
+  const totalAmount = money(subtotalAfterDiscount + taxAmount + shippingAmount);
+  let cumulative = 0;
+  let allocatedDiscount = 0;
+  let allocatedTax = 0;
+  orderItems.forEach((item) => {
+    item.lineSubtotal = money(item.price * item.quantity);
+    cumulative = money(cumulative + item.lineSubtotal);
+    const discount = total ? Math.round(discountAmount * 100 * cumulative / total) : 0;
+    const tax = total ? Math.round(taxAmount * 100 * cumulative / total) : 0;
+    item.lineDiscount = (discount - allocatedDiscount) / 100;
+    item.lineTax = (tax - allocatedTax) / 100;
+    item.lineTotal = money(item.lineSubtotal - item.lineDiscount + item.lineTax);
+    allocatedDiscount = discount;
+    allocatedTax = tax;
+  });
+  const serviceablePincodes = policy.serviceablePincodes;
+  const policySnapshot = { ...policy };
+  for (const key of ['_id', '__v', 'createdAt', 'updatedAt', 'approvedBy', 'serviceablePincodes']) delete policySnapshot[key];
+  const serviceable = serviceablePincodes.includes(String(shippingAddress.zip).trim());
+  const canPay = policy.operationalApproved && serviceable;
+  const totalBreakdown = { subtotal: money(total), discountAmount, taxAmount, shippingAmount, shippingTaxAmount, totalAmount, currency: 'INR' };
+  const quote = { items: orderItems, subtotal: money(total), discountAmount, couponId, couponCode: appliedCouponCode,
+    taxRate, taxAmount, shippingAmount, shippingTaxTreatment: 'inclusive', shippingTaxAmount,
+    totalAmount, totalBreakdown, policyVersion: policy.version, policySnapshot,
+    quotedShippingAddress: shippingAddress, canPay, serviceable,
+    paymentUnavailableReason: !policy.operationalApproved ? 'Online checkout is temporarily unavailable. Contact Artopus for assistance.'
+      : !serviceable ? 'This PIN code is not currently confirmed serviceable. Contact Artopus for assistance.' : '' };
+  quote.fingerprint = createHash('sha256').update(JSON.stringify(quote)).digest('hex');
+  return quote;
+}
+
+router.post('/quote', authMiddleware, validate(createIntentSchema), async (req, res, next) => {
+  try { return res.json(await buildQuote(req.body, req.user._id)); } catch (error) { return next(error); }
+});
+
 router.post('/create-intent', authMiddleware, validate(createIntentSchema), async (req, res, next) => {
   try {
-    const { items, shippingAddress, couponCode } = req.body;
-    const checkoutContext = await buildCheckoutContext(items);
-    if (checkoutContext.error) {
-      return res.status(400).json({ message: checkoutContext.error });
-    }
+    const { shippingAddress, quoteFingerprint } = req.body;
+    const quote = await buildQuote(req.body, req.user._id);
+    if (!quote.canPay) return res.status(409).json({ message: quote.paymentUnavailableReason });
+    if (quoteFingerprint && quoteFingerprint !== quote.fingerprint) return res.status(409).json({ message: 'Your quote changed. Review the refreshed total before paying.' });
+    const { items: orderItems, subtotal: total, discountAmount, couponId, couponCode: appliedCouponCode, taxRate, taxAmount, totalAmount: totalWithTaxAndDiscount } = quote;
+    const policyFields = { shippingAmount: quote.shippingAmount, shippingTaxTreatment: quote.shippingTaxTreatment,
+      shippingTaxAmount: quote.shippingTaxAmount, policyVersion: quote.policyVersion, policySnapshot: quote.policySnapshot,
+      totalBreakdown: quote.totalBreakdown, quotedShippingAddress: quote.quotedShippingAddress };
 
-    const { total, orderItems } = checkoutContext;
-    const expectedDeliveryDate = buildExpectedDeliveryDate();
-
-    // Apply coupon if provided
-    let discountAmount = 0;
-    let couponId = null;
-    let appliedCouponCode = null;
-
-    if (couponCode) {
-      const couponValidation = await validateCoupon(couponCode, total, req.user._id, orderItems);
-      if (!couponValidation.valid) {
-        return res.status(400).json({ message: couponValidation.message });
-      }
-
-      discountAmount = couponValidation.discount;
-      couponId = couponValidation.coupon.id;
-      appliedCouponCode = couponCode.toUpperCase().trim();
-    }
-
-    // Calculate total after discount
-    const subtotal = Math.round((total - discountAmount) * 100) / 100;
-
-    // Calculate tax based on shipping state (after discount)
-    const taxAmount = await calculateTax(subtotal, shippingAddress && shippingAddress.state);
-    const taxRate = subtotal > 0 ? taxAmount / subtotal : 0;
-    const totalWithTaxAndDiscount = Math.round((subtotal + taxAmount) * 100) / 100;
-
-    if (isPhonePeConfigured() && process.env.NODE_ENV !== 'test') {
+    if (isPhonePeConfigured()) {
       const merchantOrderId = `phonepe_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const order = await Order.create({
         customer: req.user._id,
@@ -718,7 +800,7 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
         paymentProvider: 'phonepe',
         shippingAddress,
         status: 'created',
-        expectedDeliveryDate,
+        ...policyFields,
       });
       if (!(await reserveOriginals(order))) {
         await Order.findByIdAndDelete(order._id);
@@ -751,6 +833,7 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
         const paymentUrl = extractPhonePeRedirectUrl(providerResponse);
 
         if (!paymentUrl) {
+          await releaseOriginalReservations(order._id);
           await Order.findByIdAndDelete(order._id);
           return res.status(502).json({ message: 'PhonePe did not return a checkout URL' });
         }
@@ -759,11 +842,13 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
           provider: 'phonepe',
           redirectUrl: paymentUrl,
           orderId: order._id,
+          totalAmount: order.totalAmount,
         });
       } catch (error) {
         await releaseOriginalReservations(order._id);
         await Order.findByIdAndDelete(order._id);
-        throw error;
+        console.error('PhonePe payment initiation failed:', error.message);
+        return res.status(502).json({ message: 'Payment gateway unavailable. Please try again later.' });
       }
     }
 
@@ -782,8 +867,13 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
         clientSecret = paymentIntent.client_secret;
         paymentProvider = 'stripe';
       } catch (error) {
-        console.error('Stripe error, falling back to mock mode:', error.message);
+        console.error('Stripe payment initiation failed:', error.message);
+        return res.status(502).json({ message: 'Payment gateway unavailable. Please try again later.' });
       }
+    }
+
+    if (paymentProvider === 'mock' && !isMockPaymentEnabled()) {
+      return res.status(503).json({ message: 'Payment gateway unavailable. Please try again later.' });
     }
 
     const order = await Order.create({
@@ -800,7 +890,7 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
       paymentProvider,
       shippingAddress,
       status: 'created',
-      expectedDeliveryDate,
+      ...policyFields,
     });
     if (!(await reserveOriginals(order))) {
       await Order.findByIdAndDelete(order._id);
@@ -812,7 +902,7 @@ router.post('/create-intent', authMiddleware, validate(createIntentSchema), asyn
       await fulfillOrder(order);
     }
 
-    return res.json({ clientSecret, orderId: order._id, provider: paymentProvider });
+    return res.json({ clientSecret, orderId: order._id, provider: paymentProvider, totalAmount: order.totalAmount });
   } catch (error) {
     return next(error);
   }
@@ -833,28 +923,31 @@ router.get('/phonepe/status/:orderId', authMiddleware, async (req, res, next) =>
       return res.json({ order, providerState: order.status });
     }
 
+    if (PAID_STATUSES.includes(order.status)) {
+      return res.json({ order, providerState: 'COMPLETED', providerStatus: 'succeeded' });
+    }
+
     try {
       const providerPayload = await fetchPhonePeOrderStatus(order.paymentIntentId);
       const providerState = extractPhonePeState(providerPayload);
       const mappedStatus = mapPhonePeStateToOrderStatus(providerPayload);
 
+      if (!matchesPaymentAmount(order, providerPayload.amount)
+        || (providerPayload.merchantOrderId && providerPayload.merchantOrderId !== order.paymentIntentId)) {
+        return res.status(502).json({ message: 'PhonePe payment details do not match the order' });
+      }
+
       let updatedOrder = order;
       if (mappedStatus === 'succeeded') {
         updatedOrder = await fulfillOrder(order);
       } else if (mappedStatus === 'failed') {
-        await releaseOriginalReservations(order._id);
-        await Order.findByIdAndDelete(order._id);
-        return res.json({
-          order: null,
-          providerState,
-          providerStatus: 'failed',
-        });
+        updatedOrder = await markPaymentFailed(order._id);
       }
 
       return res.json({
         order: updatedOrder,
         providerState,
-        providerStatus: mappedStatus,
+        providerStatus: PAID_STATUSES.includes(updatedOrder?.status) ? 'succeeded' : mappedStatus,
       });
     } catch (err) {
       console.error('PhonePe status fetch error, falling back to local order state:', err.message);
@@ -871,40 +964,51 @@ router.get('/phonepe/status/:orderId', authMiddleware, async (req, res, next) =>
 });
 
 // PhonePe webhook callback
-router.post('/phonepe/webhook', express.json(), async (req, res) => {
+router.post('/phonepe/webhook', async (req, res) => {
+  let callback;
   try {
-    const isValid = validatePhonePeCallback(req.body, req.headers);
-    if (!isValid && process.env.NODE_ENV !== 'test') {
-      console.error('PhonePe Webhook validation failed');
-      return res.status(400).json({ success: false, message: 'Invalid signature' });
+    callback = validatePhonePeCallback(req.body, req.headers);
+  } catch (error) {
+    return res.status(error.statusCode === 503 ? 503 : 400)
+      .json({ success: false, message: 'PhonePe callback could not be authenticated' });
+  }
+
+  try {
+    if (!callback || typeof callback !== 'object' || Array.isArray(callback)
+      || !callback.payload || typeof callback.payload !== 'object' || Array.isArray(callback.payload)) {
+      return res.status(400).json({ success: false, message: 'Invalid PhonePe callback payload' });
+    }
+    const event = callback.event || callback.type;
+    if (typeof event !== 'string' || !event) {
+      return res.status(400).json({ success: false, message: 'Missing PhonePe callback event' });
+    }
+    const completed = ['checkout.order.completed', 'pg.order.completed', 'CHECKOUT_ORDER_COMPLETED', 'PG_ORDER_COMPLETED'].includes(event);
+    const failed = ['checkout.order.failed', 'pg.order.failed', 'CHECKOUT_ORDER_FAILED', 'PG_ORDER_FAILED'].includes(event);
+    // Refund and individual-attempt failures must not change the checkout order.
+    if (!completed && !failed) return res.json({ success: true, ignored: true });
+
+    const payload = callback.payload;
+    if (!payload || typeof payload.merchantOrderId !== 'string' || !payload.merchantOrderId) {
+      return res.status(400).json({ success: false, message: 'Missing merchant order ID' });
+    }
+    const mappedStatus = mapPhonePeStateToOrderStatus(payload);
+    if ((completed && mappedStatus !== 'succeeded') || (failed && mappedStatus !== 'failed')) {
+      return res.status(400).json({ success: false, message: 'Conflicting PhonePe callback state' });
     }
 
-    const base64Response = req.body?.response;
-    if (!base64Response) {
-      return res.status(400).json({ success: false, message: 'Missing response data' });
-    }
-
-    const decodedJson = Buffer.from(base64Response, 'base64').toString('utf-8');
-    const payload = JSON.parse(decodedJson);
-
-    const merchantOrderId = payload.data?.merchantTransactionId;
-    if (!merchantOrderId) {
-      return res.status(400).json({ success: false, message: 'Missing transaction ID' });
-    }
-
-    const order = await Order.findOne({ paymentIntentId: merchantOrderId });
+    const order = await Order.findOne({ paymentIntentId: payload.merchantOrderId, paymentProvider: 'phonepe' });
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const mappedStatus = mapPhonePeStateToOrderStatus(payload.data);
+    if (!matchesPaymentAmount(order, payload.amount)) {
+      return res.status(400).json({ success: false, message: 'Payment amount does not match the order' });
+    }
 
     if (mappedStatus === 'succeeded') {
       await fulfillOrder(order);
-    } else if (mappedStatus === 'failed' && order.status === 'created') {
-      await releaseOriginalReservations(order._id);
-      order.status = 'failed';
-      await order.save();
+    } else if (mappedStatus === 'failed') {
+      await markPaymentFailed(order._id);
     }
 
     return res.json({ success: true });
@@ -919,6 +1023,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
   const signature = req.headers['stripe-signature'];
   let event;
 
+  if (!stripe) return res.status(503).json({ message: 'Payment gateway unavailable' });
+
   try {
     event = stripe.webhooks.constructEvent(req.body, signature, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (error) {
@@ -929,9 +1035,13 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
   if (event.type === 'payment_intent.succeeded') {
     try {
       const paymentIntent = event.data.object;
-      const order = await Order.findOne({ paymentIntentId: paymentIntent.id });
+      const order = await Order.findOne({ paymentIntentId: paymentIntent.id, paymentProvider: 'stripe' });
       if (!order) {
         return res.status(404).json({ received: true });
+      }
+
+      if (paymentIntent.currency !== 'inr' || !matchesPaymentAmount(order, paymentIntent.amount_received)) {
+        return res.status(400).json({ received: false, message: 'Payment amount or currency does not match the order' });
       }
 
       const updatedOrder = await fulfillOrder(order);
@@ -948,12 +1058,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 
   if (['payment_intent.payment_failed', 'payment_intent.canceled'].includes(event.type)) {
     const paymentIntent = event.data.object;
-    const order = await Order.findOne({ paymentIntentId: paymentIntent.id, status: 'created' });
-    if (order) {
-      await releaseOriginalReservations(order._id);
-      order.status = 'failed';
-      await order.save();
-    }
+    const order = await Order.findOne({ paymentIntentId: paymentIntent.id, paymentProvider: 'stripe' });
+    if (order) await markPaymentFailed(order._id);
   }
 
   return res.json({ received: true });

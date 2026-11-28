@@ -1,5 +1,6 @@
 module.exports = {
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/tests/env.cjs'],
   verbose: true,
   collectCoverage: false, // use CI to enable coverage run
   coverageDirectory: 'coverage',

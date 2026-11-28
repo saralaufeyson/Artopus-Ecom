@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useParams, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { toast } from 'react-toastify';
-import { CheckCircle, Package, Truck, ArrowRight, ShoppingBag } from 'lucide-react';
+import { CheckCircle, Clock, XCircle, Package, Truck, ArrowRight, ShoppingBag } from 'lucide-react';
 import { CartContext } from '../contexts/CartContext';
+import { deliveryEstimate, type CommercePolicy } from '../utils/commercePolicy';
 
 interface OrderItem {
   productId: string;
@@ -20,6 +20,10 @@ interface Order {
   status: string;
   expectedDeliveryDate: string;
   createdAt: string;
+  shippingAmount?: number;
+  policyVersion?: string;
+  policySnapshot?: CommercePolicy;
+  cancellationStatus?: string;
   deliveryPartner?: string;
   trackingNumber?: string;
   trackingUrl?: string;
@@ -28,59 +32,33 @@ interface Order {
 const Success: React.FC = () => {
   const { orderId } = useParams<{ orderId: string }>();
   const location = useLocation();
-  const navigate = useNavigate();
-  const { clearCart } = useContext(CartContext)!;
+  const { consumePaidOrder } = useContext(CartContext)!;
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const paid = order && ['succeeded', 'shipped', 'delivered'].includes(order.status);
   useEffect(() => {
-    const fetchOrder = async () => {
+    let active = true;
+    let inFlight = false;
+    let attempts = 0;
+    const check = async () => {
+      if (inFlight || attempts >= 30) return;
+      inFlight = true; attempts += 1;
       try {
-        const params = new URLSearchParams(location.search);
-        const gateway = params.get('gateway');
-
-        if (gateway === 'phonepe') {
-          const syncRes = await axios.get(`/api/payments/phonepe/status/${orderId}`);
-          if (syncRes.data.order === null || syncRes.data.order?.status === 'failed' || syncRes.data.providerStatus === 'failed') {
-            toast.error('Payment failed. You have been redirected to the checkout page.');
-            navigate('/checkout', { replace: true });
-            return;
-          }
-          setOrder(syncRes.data.order);
-          if (syncRes.data.order?.status === 'succeeded') {
-            clearCart();
-          }
-          return;
+        const phonePe = new URLSearchParams(location.search).get('gateway') === 'phonepe';
+        const response = await axios.get(phonePe ? `/api/payments/phonepe/status/${orderId}` : `/api/orders/${orderId}`);
+        const current = phonePe ? response.data.order : response.data;
+        if (active) {
+          setOrder(current);
+          if (current && ['succeeded', 'shipped', 'delivered'].includes(current.status)) consumePaidOrder(current._id);
         }
-
-        const res = await axios.get(`/api/orders/${orderId}`);
-        setOrder(res.data);
-        if (res.data?.status === 'succeeded') {
-          clearCart();
-        }
-      } catch (err) {
-        console.error('Error fetching order:', err);
-      } finally {
-        setLoading(false);
-      }
+      } catch { /* Keep the last known state. Never infer a failed or successful payment. */ }
+      finally { inFlight = false; if (active) setLoading(false); }
     };
-
-    if (orderId) {
-      fetchOrder();
-
-      // Poll local database order status every 10 seconds to reflect admin changes in real time
-      const interval = setInterval(async () => {
-        try {
-          const res = await axios.get(`/api/orders/${orderId}`);
-          setOrder(res.data);
-        } catch (err) {
-          console.error('Error polling order status:', err);
-        }
-      }, 10000);
-
-      return () => clearInterval(interval);
-    }
-  }, [clearCart, location.search, orderId]);
+    check();
+    const timer = setInterval(check, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, [consumePaidOrder, location.search, orderId]);
 
   if (loading) {
     return (
@@ -105,17 +83,17 @@ const Success: React.FC = () => {
       <div className="max-w-3xl mx-auto">
         <div className="text-center mb-12">
           <div className="inline-flex items-center justify-center w-20 h-20 bg-green-100 dark:bg-green-900/30 rounded-full mb-6 text-green-600 dark:text-green-400">
-            <CheckCircle size={40} />
+            {paid ? <CheckCircle size={40} /> : order.status === 'failed' ? <XCircle size={40} /> : <Clock size={40} />}
           </div>
           <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">
-            {order.status === 'succeeded' ? 'Payment Successful!' : order.status === 'failed' ? 'Payment Failed' : 'Payment Status Updated'}
+            {paid ? 'Payment verified' : order.status === 'failed' ? 'Payment unsuccessful or cancelled' : 'Payment awaiting verification'}
           </h1>
           <p className="text-gray-500 dark:text-gray-400">
-            {order.status === 'succeeded'
+            {paid
               ? 'Thank you for your purchase. Your order has been placed successfully.'
               : order.status === 'failed'
                 ? 'This payment did not complete successfully. You can try checkout again from your cart.'
-                : 'We checked the latest payment status with the gateway. If it is still pending, refresh in a moment.'}
+                : 'Payment has not yet been verified. Your cart is saved. Check this order again before making another payment if your bank shows a debit.'}
           </p>
         </div>
 
@@ -148,9 +126,7 @@ const Success: React.FC = () => {
               <div>
                 <h3 className="font-bold text-gray-900 dark:text-white mb-1">Estimated Delivery</h3>
                 <p className="text-gray-500 dark:text-gray-400 text-sm">
-                  Your package is expected to arrive by <span className="text-logo-purple font-bold">
-                    {new Date(order.expectedDeliveryDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
-                  </span>
+                  {paid ? deliveryEstimate(order.policySnapshot || null) : 'Delivery processing starts after payment is verified.'}
                 </p>
                 {order.deliveryPartner && <p className="text-sm text-gray-500 mt-2">Delivery partner: {order.deliveryPartner}</p>}
                 {order.trackingUrl && <a href={order.trackingUrl} target="_blank" rel="noreferrer" className="text-sm text-logo-purple font-semibold hover:underline">Track shipment</a>}
@@ -179,12 +155,16 @@ const Success: React.FC = () => {
                 ))}
               </div>
               <div className="pt-4 mt-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center">
+                {order.shippingAmount !== undefined && <p className="text-sm">Includes ₹{order.shippingAmount.toFixed(2)} shipping (GST inclusive) · Policy {order.policyVersion}</p>}
                 <span className="text-lg font-bold text-gray-900 dark:text-white">Total Amount</span>
                 <span className="text-2xl font-black text-logo-purple">₹{order.totalAmount.toFixed(2)}</span>
               </div>
             </div>
           </div>
 
+          {order.cancellationStatus && <p>Cancellation: {order.cancellationStatus.replaceAll('_', ' ')}</p>}
+          <Link className="underline" to={`/returns/${order._id}`}>Returns, cancellations and grievances</Link>
+          {!paid && <Link className="underline" to="/cart">Return to your saved cart</Link>}
           <div className="flex flex-col sm:flex-row gap-4">
             <Link to="/shop" className="flex-1 flex items-center justify-center gap-2 py-4 px-6 bg-logo-purple text-white rounded-2xl font-bold hover:bg-logo-purple/90 transition-all shadow-lg shadow-logo-purple/20 group">
               <ShoppingBag size={20} />

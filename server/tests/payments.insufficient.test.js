@@ -23,7 +23,7 @@ test('POST /api/payments/create-intent fails when insufficient stock', async () 
   const res = await request(app)
     .post('/api/payments/create-intent')
     .set('Authorization', `Bearer ${token}`)
-    .send({ items: [{ productId: product._id, quantity: 2 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '1', country: 'X' } });
+    .send({ items: [{ productId: product._id, quantity: 2 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
 
   expect(res.status).toBe(400);
   expect(res.body.message).toMatch(/Insufficient stock|sold out/);

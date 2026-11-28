@@ -1,6 +1,31 @@
 @import "tailwindcss";
 
 @theme {
+  /* Shared Artopus palette: customer pages and workspaces use the same neutrals. */
+  --color-gray-50: #f7f3ec;
+  --color-gray-100: #ede7dd;
+  --color-gray-150: #e5ddd1;
+  --color-gray-200: #dcd4c8;
+  --color-gray-300: #c5bdb1;
+  --color-gray-400: #9a9289;
+  --color-gray-500: #746c62;
+  --color-gray-600: #625d56;
+  --color-gray-700: #4e4740;
+  --color-gray-800: #3b3531;
+  --color-gray-850: #302b31;
+  --color-gray-900: #29262c;
+  --color-gray-950: #211f23;
+  --color-white: #fffcf7;
+  --color-black: #171519;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 6px;
+  --radius-3xl: 8px;
+  --shadow-lg: 0 2px 8px rgb(37 35 33 / .06);
+  --shadow-xl: 0 3px 12px rgb(37 35 33 / .07);
+  --shadow-2xl: 0 4px 16px rgb(37 35 33 / .08);
+
   /* --- Brand Colors --- */
   --color-pink-primary: #ec4899;
   --color-pink-light: #f9a8d4;
@@ -17,10 +42,10 @@
   --color-indigo-primary: #4f46e5;
 
   /* --- Background Colors --- */
-  --color-background-light: #FFFFFF;
-  --color-background-dark: #080c14;
-  --color-background-card-light: #FFFFFF;
-  --color-background-card-dark: #111625;
+  --color-background-light: #f7f3ec;
+  --color-background-dark: #211f23;
+  --color-background-card-light: #fffcf7;
+  --color-background-card-dark: #29262c;
 
   /* --- Tint Backgrounds --- */
   --color-tint-pink-light: #fce7f3;
@@ -41,30 +66,30 @@
   --color-tint-gray-darkest: #030712;
 
   /* --- Text Colors --- */
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #475569;
-  --color-text-tertiary: #64748b;
+  --color-text-primary: #252321;
+  --color-text-secondary: #625d56;
+  --color-text-tertiary: #746c62;
   --color-text-light: #94a3b8;
-  
+
   /* Dark Mode Text */
-  --color-text-dark-primary: #f8fafc;
-  --color-text-dark-secondary: #94a3b8;
-  --color-text-dark-tertiary: #64748b;
+  --color-text-dark-primary: #f4eee5;
+  --color-text-dark-secondary: #c0b8ae;
+  --color-text-dark-tertiary: #aaa195;
 
   /* --- UI Borders & Accents --- */
-  --color-border-light: #e2e8f0;
-  --color-border-dark: #1e293b;
-  
+  --color-border-light: #dcd4c8;
+  --color-border-dark: #4e474f;
+
   /* FIX: Removed -DEFAULT suffix so 'text-accent' works */
-  --color-accent: #7c3aed; 
-  --color-accent-dark: #8b5cf6;
+  --color-accent: #6931a5;
+  --color-accent-dark: #c4a1ed;
   --color-accent-yellow: #fbbf24;
-  --color-logo-purple: #7c3aed; /* Replaced with refined purple */
+  --color-logo-purple: #6931a5; /* Replaced with refined purple */
 
   /* --- Gradients --- */
-  --background-image-surface-gradient-light: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
-  --background-image-surface-gradient-dark: linear-gradient(180deg, #080c14 0%, #0d1222 100%);
-  --background-image-brand-gradient: linear-gradient(to right, #ec4899, #7c3aed, #3b82f6);
+  --background-image-surface-gradient-light: linear-gradient(#f7f3ec, #f7f3ec);
+  --background-image-surface-gradient-dark: linear-gradient(#211f23, #211f23);
+  --background-image-brand-gradient: linear-gradient(#6931a5, #6931a5);
 
   /* --- Fonts --- */
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
@@ -89,7 +114,7 @@
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
   }
 
   body {
@@ -110,15 +135,15 @@
   h2 { @apply text-3xl md:text-4xl; }
   h3 { @apply text-2xl md:text-3xl; }
   h4 { @apply text-xl md:text-2xl; }
-  
+
   label {
     @apply text-sm font-bold text-gray-700 dark:text-gray-300 mb-1;
   }
-  
+
   input, textarea, select {
     @apply text-gray-900 dark:text-white;
   }
-  
+
   p {
     @apply leading-relaxed text-text-secondary dark:text-text-dark-secondary mb-4;
   }
@@ -133,7 +158,7 @@
 }
 
 @utility btn-primary {
-  @apply inline-block px-6 py-3 bg-logo-purple text-white rounded-xl font-bold transition-all hover:opacity-90 active:scale-95 shadow-lg shadow-logo-purple/20;
+  @apply inline-flex items-center justify-center px-6 py-3 bg-logo-purple text-white rounded-md font-semibold transition-colors hover:opacity-90; min-height: 44px;
 }
 
 @utility container-custom {
@@ -141,25 +166,23 @@
 }
 
 @utility hero-section {
-  @apply bg-surface-gradient-light dark:bg-surface-gradient-dark py-16 text-center min-h-[60vh] flex items-center justify-center;
+  @apply py-10 text-center flex items-center justify-center; background: var(--store-bg);
 }
 
 @utility hero-title {
-  @apply text-5xl md:text-6xl font-bold mb-4 bg-brand-gradient bg-clip-text text-transparent;
+  @apply text-4xl md:text-5xl mb-4; color: var(--store-text);
 }
 
 @utility button-primary {
-  @apply inline-block px-6 py-3 bg-accent dark:bg-accent-dark text-white rounded-md font-medium 
-         shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0;
+  @apply inline-flex items-center justify-center px-6 py-3 bg-logo-purple text-white rounded-md font-semibold transition-colors hover:opacity-90; min-height: 44px;
 }
 
 @utility button-secondary {
-  @apply inline-block px-6 py-3 bg-transparent border border-accent dark:border-accent-dark text-accent 
-         dark:text-accent-dark rounded-md font-medium transition-all hover:bg-accent hover:text-white;
+  @apply inline-flex items-center justify-center px-6 py-3 border border-logo-purple text-logo-purple rounded-md font-semibold; min-height: 44px;
 }
 
 @utility card-shadow {
-  @apply bg-background-card-light dark:bg-background-card-dark rounded-lg border border-border-light 
+  @apply bg-background-card-light dark:bg-background-card-dark rounded-lg border border-border-light
          dark:border-border-dark overflow-hidden transition-all duration-300 shadow-sm
          hover:-translate-y-1 hover:shadow-lg;
 }
@@ -177,7 +200,7 @@
 }
 
 @utility navbar {
-  @apply bg-background-card-light/95 dark:bg-background-card-dark/95 backdrop-blur-sm 
+  @apply bg-background-card-light/95 dark:bg-background-card-dark/95 backdrop-blur-sm
          border-b border-border-light dark:border-border-dark sticky top-0 z-50 py-4;
 }
 
@@ -186,64 +209,63 @@
 }
 
 @utility card {
-  @apply bg-background-card-light dark:bg-background-card-dark rounded-2xl border border-border-light dark:border-border-dark overflow-hidden transition-all duration-200 shadow-sm hover:shadow-md hover:-translate-y-0.5;
+  @apply rounded-xl border border-border-light dark:border-border-dark overflow-hidden; background: var(--store-paper);
 }
 
 @utility admin-dashboard {
-  @apply flex flex-col md:flex-row min-h-screen bg-gray-50 dark:bg-gray-950 pt-20;
+  @apply flex flex-col lg:flex-row; min-height: calc(100dvh - 72px); background: var(--store-bg);
 }
 
 @utility admin-sidebar {
-  @apply w-full md:w-[280px] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 p-6 flex flex-col gap-8;
+  @apply w-full lg:w-[230px] shrink-0 p-5; background: var(--store-paper); border-right: 1px solid var(--store-border);
 }
 
 @utility admin-main {
-  @apply flex-1 p-8 overflow-y-auto;
+  @apply flex-1 p-5 lg:p-7; min-width: 0;
 }
 
 @utility admin-sidebar-title {
-  @apply text-2xl font-bold text-gray-900 dark:text-white tracking-tight;
+  @apply text-xl mb-4; color: var(--store-text);
 }
 
 @utility admin-nav {
-  @apply flex flex-col gap-2;
+  @apply flex flex-col gap-1;
 }
 
 @utility admin-nav-button {
-  @apply w-full text-left px-4 py-3 rounded-xl font-bold text-gray-500 dark:text-gray-400 
-         hover:bg-logo-purple/5 hover:text-logo-purple transition-all;
+  @apply flex items-center w-full text-left px-3 py-2 rounded-md font-medium transition-colors; min-height: 44px; font-size: 14px; color: var(--store-muted);
 }
-  
+
 .admin-nav-button.active {
-  @apply bg-logo-purple text-white shadow-lg shadow-logo-purple/20;
+  background: var(--store-accent); color: var(--app-on-accent);
 }
 
 @utility admin-section {
-  @apply bg-white dark:bg-gray-900 rounded-3xl p-10 border-2 border-gray-100 dark:border-gray-800 shadow-sm mb-10;
+  @apply rounded-xl p-5 lg:p-7 mb-6; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility admin-section-title {
-  @apply text-3xl font-bold mb-10 text-gray-900 dark:text-white;
+  @apply text-2xl lg:text-3xl mb-6; color: var(--store-text);
 }
 
 @utility metrics-grid {
-  @apply grid grid-cols-1 md:grid-cols-3 gap-8 mb-10;
+  @apply grid grid-cols-2 xl:grid-cols-4 gap-3 mb-6;
 }
 
 @utility metric-card {
-  @apply p-8 rounded-3xl bg-gray-50 dark:bg-gray-800/50 border-2 border-gray-100 dark:border-gray-700;
+  @apply p-4 rounded-md; background: var(--store-bg); border: 1px solid var(--store-border);
 }
 
 @utility metric-label {
-  @apply text-sm text-gray-500 dark:text-gray-400 mb-2 font-bold uppercase tracking-wider;
+  @apply text-xs mb-2 font-medium; color: var(--store-muted);
 }
 
 @utility metric-value {
-  @apply text-4xl font-black text-gray-900 dark:text-white;
+  @apply text-2xl lg:text-3xl font-semibold; color: var(--store-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 
 @utility inventory-table-container {
-  @apply overflow-x-auto border-2 border-gray-100 dark:border-gray-800 rounded-3xl;
+  @apply overflow-x-auto rounded-md; max-width: 100%; border: 1px solid var(--store-border);
 }
 
 @utility inventory-table {
@@ -259,7 +281,7 @@
 }
 
 @utility product-form {
-  @apply flex flex-col gap-8 max-w-3xl bg-gray-50 dark:bg-gray-800/50 p-10 rounded-[2.5rem] border-2 border-gray-100 dark:border-gray-700;
+  @apply flex flex-col gap-6 max-w-3xl p-5 lg:p-7 rounded-xl; background: var(--store-bg); border: 1px solid var(--store-border);
 }
 
 @utility form-row {
@@ -267,23 +289,19 @@
 }
 
 @utility admin-input {
-  @apply w-full px-5 py-4 rounded-2xl border-2 border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-4 focus:ring-logo-purple/20 focus:border-logo-purple outline-none transition-all;
+  @apply w-full px-3 py-3 rounded-md border outline-none; min-height: 44px; background: var(--store-paper); border-color: var(--store-border); color: var(--store-text);
 }
 
 @utility form-select {
-  @apply w-full px-5 py-4 rounded-2xl border-2 border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-4 focus:ring-logo-purple/20 focus:border-logo-purple outline-none transition-all appearance-none cursor-pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%238b5cf6'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 1.25rem center;
-  background-size: 1.5rem;
+  @apply admin-input cursor-pointer; appearance: auto;
 }
 
 @utility admin-button {
-  @apply px-8 py-4 bg-logo-purple text-white rounded-2xl font-black hover:opacity-90 hover:scale-[1.02] active:scale-95 transition-all shadow-xl shadow-logo-purple/30;
+  @apply inline-flex items-center justify-center px-5 py-3 bg-logo-purple text-white rounded-md font-semibold transition-colors hover:opacity-90; min-height: 44px;
 }
 
 @utility action-btn {
-  @apply px-4 py-2 rounded-xl font-bold transition-all active:scale-95;
+  @apply inline-flex items-center justify-center px-3 py-2 rounded-md font-semibold transition-colors; min-height: 40px;
 }
 
 @utility edit-btn {
@@ -299,7 +317,7 @@
 }
 
 @utility page-header {
-  @apply mb-12 text-center max-w-4xl mx-auto;
+  @apply mb-8 max-w-4xl;
 }
 
 @utility search-input {
@@ -335,19 +353,19 @@
 }
 
 @utility product-details-page {
-  @apply pt-32 pb-20 min-h-screen bg-white dark:bg-gray-950;
+  @apply pb-12; background: var(--store-bg);
 }
 
 @utility product-layout {
-  @apply grid grid-cols-1 lg:grid-cols-2 gap-16 items-start;
+  @apply grid grid-cols-1 lg:grid-cols-2 gap-8 items-start;
 }
 
 @utility product-image-section {
-  @apply rounded-3xl overflow-hidden bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-800;
+  @apply rounded-md overflow-hidden; background: var(--store-stage); border: 1px solid var(--store-border);
 }
 
 @utility product-main-image {
-  @apply aspect-[4/5] w-full h-full object-cover;
+  @apply w-full; aspect-ratio: 4 / 5; object-fit: contain;
 }
 
 @utility product-details-section {
@@ -355,7 +373,7 @@
 }
 
 @utility product-name {
-  @apply text-4xl font-bold text-gray-900 dark:text-white mb-2;
+  @apply text-3xl lg:text-4xl mb-2; color: var(--store-text);
 }
 
 @utility product-artist-name {
@@ -363,7 +381,7 @@
 }
 
 @utility product-price-large {
-  @apply text-3xl font-black text-gray-900 dark:text-white mb-8;
+  @apply text-2xl font-semibold mb-6; color: var(--store-text);
 }
 
 @utility product-description {
@@ -387,11 +405,11 @@
 }
 
 @utility add-to-cart-button {
-  @apply w-full lg:w-auto px-12 py-4 bg-logo-purple text-white rounded-2xl font-bold hover:opacity-90 active:scale-95 transition-all shadow-xl shadow-logo-purple/30 text-center;
+  @apply inline-flex items-center justify-center w-full lg:w-auto px-8 py-3 bg-logo-purple text-white rounded-md font-semibold transition-colors hover:opacity-90; min-height: 44px;
 }
 
 @utility auth-page {
-  @apply min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 pt-20 px-4;
+  @apply flex items-center justify-center px-4 py-10; min-height: calc(100dvh - 96px); background: var(--store-bg);
 }
 
 @utility auth-container {
@@ -399,19 +417,19 @@
 }
 
 @utility auth-card {
-  @apply bg-white dark:bg-gray-900 rounded-3xl p-8 shadow-xl border border-gray-100 dark:border-gray-800;
+  @apply rounded-xl p-6 sm:p-8; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility auth-title {
-  @apply text-3xl font-bold text-center text-gray-900 dark:text-white mb-2;
+  @apply text-3xl text-center mb-3; color: var(--store-text);
 }
 
 @utility auth-subtitle {
-  @apply text-center text-gray-500 dark:text-gray-400 mb-8;
+  @apply text-center text-sm mb-6; color: var(--store-muted);
 }
 
 @utility auth-form {
-  @apply flex flex-col gap-6;
+  @apply flex flex-col gap-5;
 }
 
 @utility form-group {
@@ -419,11 +437,11 @@
 }
 
 @utility auth-input {
-  @apply w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-logo-purple outline-none transition-all;
+  @apply admin-input;
 }
 
 @utility auth-button {
-  @apply w-full py-4 bg-logo-purple text-white rounded-xl font-bold hover:opacity-90 active:scale-95 transition-all shadow-lg shadow-logo-purple/20;
+  @apply admin-button w-full;
 }
 
 @utility auth-footer {
@@ -456,7 +474,7 @@
 }
 
 @utility checkout-card {
-  @apply bg-white dark:bg-gray-900 rounded-3xl p-8 border border-gray-100 dark:border-gray-800 shadow-sm;
+  @apply rounded-xl p-5 sm:p-6; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility checkout-section-title {
@@ -476,7 +494,7 @@
 }
 
 @utility checkout-input {
-  @apply w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-logo-purple outline-none transition-all;
+  @apply admin-input;
 }
 
 @utility order-summary-row {
@@ -488,7 +506,7 @@
 }
 
 @utility profile-page {
-  @apply pt-24 min-h-screen bg-gray-50 dark:bg-gray-950;
+  @apply pb-12; background: var(--store-bg);
 }
 
 @utility profile-content {
@@ -496,7 +514,7 @@
 }
 
 @utility profile-section {
-  @apply bg-white dark:bg-gray-900 rounded-3xl p-8 border border-gray-100 dark:border-gray-800 shadow-sm h-full;
+  @apply rounded-xl p-5 sm:p-6 h-full; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility user-details {
@@ -548,11 +566,11 @@
 }
 
 @utility cart-page {
-  @apply pt-32 pb-20 min-h-screen bg-gray-50 dark:bg-gray-950 px-4;
+  @apply py-8; min-height: calc(100dvh - 96px); background: var(--store-bg);
 }
 
 @utility empty-cart {
-  @apply text-center py-20 bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 shadow-sm;
+  @apply text-center py-12 px-5 rounded-xl; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility cart-layout {
@@ -564,11 +582,11 @@
 }
 
 @utility cart-item-card {
-  @apply bg-white dark:bg-gray-900 rounded-3xl p-6 border border-gray-100 dark:border-gray-800 shadow-sm;
+  @apply rounded-xl p-4 sm:p-5; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility cart-item-image-wrapper {
-  @apply w-32 h-32 rounded-2xl overflow-hidden bg-gray-50 dark:bg-gray-800 flex-shrink-0;
+  @apply w-24 h-24 rounded-md overflow-hidden shrink-0; background: var(--store-stage);
 }
 
 @utility cart-item-img {
@@ -588,11 +606,11 @@
 }
 
 @utility cart-summary-card {
-  @apply w-full lg:w-[400px] bg-white dark:bg-gray-900 rounded-3xl p-8 border border-gray-100 dark:border-gray-800 shadow-xl sticky top-32;
+  @apply w-full lg:w-[360px] shrink-0 rounded-xl p-5 sm:p-6; background: var(--store-paper); border: 1px solid var(--store-border);
 }
 
 @utility checkout-btn-large {
-  @apply w-full py-4 bg-logo-purple text-white rounded-2xl font-bold text-lg hover:opacity-90 active:scale-95 transition-all shadow-xl shadow-logo-purple/30 text-center block;
+  @apply admin-button w-full text-center;
 }
 
 @utility text-gradient {

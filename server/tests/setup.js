@@ -1,16 +1,20 @@
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryServer, MongoMemoryReplSet } from 'mongodb-memory-server';
 import app from '../app.js';
 import request from 'supertest';
 import User from '../models/User.js';
+import CommercePolicy from '../models/CommercePolicy.js';
 
 let mongoServer;
 
-export async function setupTestDB() {
-  mongoServer = await MongoMemoryServer.create();
+export async function setupTestDB({ replicaSet = false } = {}) {
+  mongoServer = replicaSet
+    ? await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } })
+    : await MongoMemoryServer.create({ instance: { storageEngine: 'wiredTiger' } });
   const uri = mongoServer.getUri();
   process.env.MONGO_URI = uri; // ensure code uses this in tests
   await mongoose.connect(uri);
+  await CommercePolicy.create({ version: 'isolated-test-policy', operationalApproved: true, serviceablePincodes: ['100001', '560064'] });
 }
 
 export async function teardownTestDB() {

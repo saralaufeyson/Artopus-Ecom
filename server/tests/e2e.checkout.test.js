@@ -27,21 +27,21 @@ test('E2E: merchandise checkout reduces inventory and marks order succeeded via 
   const createIntentRes = await request(app)
     .post('/api/payments/create-intent')
     .set('Authorization', `Bearer ${customerToken}`)
-    .send({ items: [{ productId: product._id, quantity: 2 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '12345', country: 'X' } });
+    .send({ items: [{ productId: product._id, quantity: 2 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
   expect(createIntentRes.status).toBe(200);
   const { clientSecret, orderId } = createIntentRes.body;
   expect(clientSecret).toBeDefined();
   expect(orderId).toBeDefined();
 
   // Simulate Stripe webhook event for succeeded payment
-  const paymentIntentId = (await Order.findById(orderId)).paymentIntentId;
-  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: paymentIntentId } } });
+  const order = await Order.findById(orderId);
+  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: order.paymentIntentId, currency: 'inr', amount_received: Math.round(order.totalAmount * 100) } } });
   const webhookRes = await request(app)
     .post('/api/payments/webhook')
     .set('stripe-signature', 'testsig')
     .set('Content-Type', 'application/json')
     .send(event);
-  expect(webhookRes.status === 200 || webhookRes.status === 201 || webhookRes.status === 204 || webhookRes.status === 200).toBeTruthy();
+  expect(webhookRes.status).toBe(200);
 
   // Check order status & product stock
   const updatedOrder = await Order.findById(orderId);
@@ -50,7 +50,7 @@ test('E2E: merchandise checkout reduces inventory and marks order succeeded via 
   expect(updatedProduct.stockQuantity).toBe(3); // 5 - 2
 });
 
-test('E2E: original artwork sale marks as sold out and deactivates product', async () => {
+test('E2E: original artwork sale remains viewable with no purchasable stock', async () => {
   const adminToken = await (await import('./setup.js')).createAdminAndGetToken();
   const productRes = await request(app)
     .post('/api/products')
@@ -63,12 +63,12 @@ test('E2E: original artwork sale marks as sold out and deactivates product', asy
   const createIntentRes = await request(app)
     .post('/api/payments/create-intent')
     .set('Authorization', `Bearer ${customerToken}`)
-    .send({ items: [{ productId: product._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '12345', country: 'X' } });
+    .send({ items: [{ productId: product._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
   expect(createIntentRes.status).toBe(200);
   const { orderId } = createIntentRes.body;
 
-  const paymentIntentId = (await Order.findById(orderId)).paymentIntentId;
-  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: paymentIntentId } } });
+  const order = await Order.findById(orderId);
+  const event = JSON.stringify({ type: 'payment_intent.succeeded', data: { object: { id: order.paymentIntentId, currency: 'inr', amount_received: Math.round(order.totalAmount * 100) } } });
   await request(app)
     .post('/api/payments/webhook')
     .set('stripe-signature', 'testsig')
@@ -77,5 +77,13 @@ test('E2E: original artwork sale marks as sold out and deactivates product', asy
 
   const updatedProduct = await Product.findById(product._id);
   expect(updatedProduct.stockQuantity).toBe(0);
-  expect(updatedProduct.isActive).toBe(false);
+  expect(updatedProduct.isActive).toBe(true);
+  expect(updatedProduct.inventoryStatus).toBe('sold');
+  const listing = await request(app).get(`/api/products/${product._id}`);
+  expect(listing.status).toBe(200);
+  const repeatPurchase = await request(app)
+    .post('/api/payments/create-intent')
+    .set('Authorization', `Bearer ${customerToken}`)
+    .send({ items: [{ productId: product._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
+  expect(repeatPurchase.status).toBe(400);
 });

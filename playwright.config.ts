@@ -13,6 +13,8 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
+  // Commerce regressions use a separate local-only server and API mocks.
+  testIgnore: ['commerce-policy.spec.ts', 'storefront.spec.ts', 'ui-consistency.spec.ts'],
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */

@@ -1,117 +1,95 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
+import { unpackProducts, type CatalogFormat, type CatalogProduct } from '../utils/catalog';
 
-interface Product { _id: string; title: string; price: number; imageUrl: string; type: string; category: string; stockQuantity?: number; artistId: string; artistName: string; variants?: { category: string; size?: string; price: number }[]; }
-interface Pagination { total: number; page: number; limit: number; pages: number; }
-interface Facets { categories: string[]; artists: { value: string; label: string }[]; mediums: string[]; styles: string[]; colors: string[]; subjects: string[]; moods: string[]; sizes: string[]; availability: string[]; }
-type FilterKey = 'categories' | 'artists' | 'mediums' | 'styles' | 'colors' | 'subjects' | 'moods' | 'sizes' | 'availability';
+interface Pagination { total: number; page: number; limit: number; pages: number }
+interface Facets { categories: string[]; artists: { value: string; label: string }[]; mediums: string[]; styles: string[]; colors: string[]; subjects: string[]; moods: string[]; sizes: string[]; availability: string[] }
 const emptyFacets: Facets = { categories: [], artists: [], mediums: [], styles: [], colors: [], subjects: [], moods: [], sizes: [], availability: [] };
-const listFromUrl = (value: string | null) => value ? value.split(',').filter(Boolean) : [];
+const filterGroups = [
+  ['category', 'categories', 'Category'], ['artist', 'artists', 'Artist'], ['medium', 'mediums', 'Medium'],
+  ['style', 'styles', 'Style'], ['color', 'colors', 'Color'], ['subject', 'subjects', 'Subject'],
+  ['mood', 'moods', 'Mood'], ['size', 'sizes', 'Size'], ['availability', 'availability', 'Availability'],
+] as const;
+const list = (params: URLSearchParams, key: string) => params.get(key)?.split(',').filter(Boolean) || [];
+function toggleValue(params: URLSearchParams, key: string, value: string) {
+  const selected = list(params, key);
+  const next = selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value];
+  if (next.length) params.set(key, next.join(',')); else params.delete(key);
+}
+function FilterFields({ facets, params, change }: { facets: Facets; params: URLSearchParams; change: (edit: (next: URLSearchParams) => void) => void }) {
+  return <>
+    {filterGroups.map(([key, facet, title]) => {
+      const values = facet === 'artists' ? facets.artists : facets[facet].map((value) => ({ value, label: value === 'sold-out' ? 'Sold out' : value === 'available' ? 'Available' : value }));
+      if (!values.length) return null;
+      const selected = list(params, key);
+      return <details className="store-filter-group" key={key} open={key === 'category' || selected.length > 0}><summary>{title}{selected.length > 0 && <span>{selected.length}</span>}</summary><div>{values.map((item) => <label key={item.value}><input type="checkbox" checked={selected.includes(item.value)} onChange={() => change((next) => toggleValue(next, key, item.value))} /><span>{item.label}</span></label>)}</div></details>;
+    })}
+    <details className="store-filter-group" open={Boolean(params.get('minPrice') || params.get('maxPrice'))}><summary>Listing price</summary><div><p className="store-filter-help">Filters the listing price. Individual formats may have different prices.</p><div className="store-price-inputs">{[['minPrice', 'Minimum price', 'Min ₹'], ['maxPrice', 'Maximum price', 'Max ₹']].map(([key, label, placeholder]) => <input key={key} aria-label={label} type="number" min="0" placeholder={placeholder} value={params.get(key) || ''} onChange={(event) => change((next) => { if (event.target.value) next.set(key, event.target.value); else next.delete(key); })} />)}</div></div></details>
+  </>;
+}
 
-const Shop: React.FC = () => {
-  const [urlParams, setUrlParams] = useSearchParams();
-  const [products, setProducts] = useState<Product[]>([]);
+export default function Shop() {
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const [result, setResult] = useState<{ key: string; products: CatalogProduct[]; pagination: Pagination; error: boolean } | null>(null);
   const [facets, setFacets] = useState<Facets>(emptyFacets);
-  const [pagination, setPagination] = useState<Pagination>({ total: 0, page: 1, limit: 12, pages: 1 });
-  const [search, setSearch] = useState(urlParams.get('q') || '');
-  const [categories, setCategories] = useState(listFromUrl(urlParams.get('category')));
-  const [artists, setArtists] = useState(listFromUrl(urlParams.get('artist')));
-  const [mediums, setMediums] = useState(listFromUrl(urlParams.get('medium')));
-  const [styles, setStyles] = useState(listFromUrl(urlParams.get('style')));
-  const [colors, setColors] = useState(listFromUrl(urlParams.get('color')));
-  const [subjects, setSubjects] = useState(listFromUrl(urlParams.get('subject')));
-  const [moods, setMoods] = useState(listFromUrl(urlParams.get('mood')));
-  const [sizes, setSizes] = useState(listFromUrl(urlParams.get('size')));
-  const [availability, setAvailability] = useState(listFromUrl(urlParams.get('availability')));
-  const [minPrice, setMinPrice] = useState(urlParams.get('minPrice') || '');
-  const [maxPrice, setMaxPrice] = useState(urlParams.get('maxPrice') || '');
-  const [sort, setSort] = useState(urlParams.get('sort') || 'newest');
-  const [page, setPage] = useState(Number(urlParams.get('page')) || 1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [facetsLoading, setFacetsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
-
-  const hasFilters = categories.length + artists.length + mediums.length + styles.length + colors.length + subjects.length + moods.length + sizes.length + availability.length > 0 || Boolean(minPrice || maxPrice);
-  const setters: Record<FilterKey, React.Dispatch<React.SetStateAction<string[]>>> = { categories: setCategories, artists: setArtists, mediums: setMediums, styles: setStyles, colors: setColors, subjects: setSubjects, moods: setMoods, sizes: setSizes, availability: setAvailability };
-
-  useEffect(() => {
-    axios.get('/api/products/facets').then((response) => setFacets(response.data || emptyFacets)).catch((err) => console.error('Failed to load filters:', err)).finally(() => setFacetsLoading(false));
-  }, []);
-
-  useEffect(() => {
-    const loadProducts = async () => {
-      try {
-        if (page === 1) {
-          setLoading(true);
-          setProducts([]);
-        } else {
-          setLoadingMore(true);
-        }
-        const params: Record<string, string | number> = { page, limit: 12, sort };
-        if (search.trim()) params.q = search.trim();
-        if (categories.length) params.category = categories.join(',');
-        if (artists.length) params.artist = artists.join(',');
-        if (mediums.length) params.medium = mediums.join(',');
-        if (styles.length) params.style = styles.join(',');
-        if (colors.length) params.color = colors.join(',');
-        if (subjects.length) params.subject = subjects.join(',');
-        if (moods.length) params.mood = moods.join(',');
-        if (sizes.length) params.size = sizes.join(',');
-        if (availability.length) params.availability = availability.join(',');
-        if (minPrice) params.minPrice = minPrice;
-        if (maxPrice) params.maxPrice = maxPrice;
-        const response = await axios.get('/api/products', { params });
-        const data = Array.isArray(response.data) ? response.data : response.data.data || [];
-        setProducts((current) => {
-          if (page === 1) return data;
-          const existingIds = new Set(current.map((product) => product._id));
-          return [...current, ...data.filter((product: Product) => !existingIds.has(product._id))];
-        });
-        setPagination(Array.isArray(response.data) ? { total: data.length, page: 1, limit: 12, pages: 1 } : response.data.pagination);
-        setUrlParams(params as Record<string, string>, { replace: true });
-        setError(null);
-      } catch (err) {
-        console.error('Failed to fetch products:', err);
-        setError('Failed to load products. Please try again later.');
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    };
-    loadProducts();
-  }, [availability, categories, artists, colors, maxPrice, mediums, minPrice, moods, page, search, setUrlParams, sizes, styles, subjects, sort]);
-
-  useEffect(() => {
-    const loadNextPageOnScroll = () => {
-      const isNearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 800;
-      if (isNearBottom && !loading && !loadingMore && page < pagination.pages) {
-        setLoadingMore(true);
-        setPage((current) => current + 1);
-      }
-    };
-
-    window.addEventListener('scroll', loadNextPageOnScroll, { passive: true });
-    return () => window.removeEventListener('scroll', loadNextPageOnScroll);
-  }, [loading, loadingMore, page, pagination.pages]);
-
-  const clearAll = () => { setSearch(''); setCategories([]); setArtists([]); setMediums([]); setStyles([]); setColors([]); setSubjects([]); setMoods([]); setSizes([]); setAvailability([]); setMinPrice(''); setMaxPrice(''); setSort('newest'); setPage(1); };
-  const toggle = (key: FilterKey, value: string) => { setters[key]((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]); setPage(1); };
-  const remove = (key: FilterKey, value: string) => { setters[key]((current) => current.filter((item) => item !== value)); setPage(1); };
-
-  const FilterGroup = ({ title, filterKey, values }: { title: string; filterKey: FilterKey; values: { value: string; label: string }[] }) => {
-    const selected = { categories, artists, mediums, styles, colors, subjects, moods, sizes, availability }[filterKey];
-    return <section className="border-b border-gray-100 dark:border-border-dark pb-5 last:border-0"><h3 className="text-[10px] uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-3">{title}</h3><div className="space-y-1 max-h-48 overflow-y-auto">{values.map((item) => <label key={item.value} className="flex items-center gap-2.5 min-h-9 cursor-pointer text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" checked={selected.includes(item.value)} onChange={() => toggle(filterKey, item.value)} className="h-4 w-4 accent-logo-purple" /><span className="truncate">{item.label}</span></label>)}</div></section>;
+  const [facetsError, setFacetsError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [draft, setDraft] = useState(new URLSearchParams());
+  const dialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const query = params.toString();
+  const requestKey = `${query}|${revision}`;
+  const loading = result?.key !== requestKey;
+  const products = result?.products || [];
+  const pagination = result?.pagination || { total: 0, page: 1, limit: 12, pages: 1 };
+  const error = result?.error || false;
+  const format: CatalogFormat | undefined = params.get('format') === 'original' ? 'original' : params.get('format') === 'print' ? 'print' : undefined;
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const change = (edit: (next: URLSearchParams) => void, replace = false) => {
+    // Merge with the browser's latest URL: router renders can lag rapid field edits.
+    const next = new URLSearchParams(window.location.search);
+    edit(next); next.delete('page'); setParams(next, { replace });
   };
-  const attributeFilter = (title: string, filterKey: FilterKey, values: string[]) => <FilterGroup title={title} filterKey={filterKey} values={values.map((value) => ({ value, label: value }))} />;
-  const filterContent = <div className="space-y-5"><FilterGroup title="Category" filterKey="categories" values={facets.categories.map((value) => ({ value, label: value }))} /><FilterGroup title="Artist" filterKey="artists" values={facets.artists} /><FilterGroup title="Medium" filterKey="mediums" values={facets.mediums.map((value) => ({ value, label: value }))} />{attributeFilter('Style', 'styles', facets.styles)}{attributeFilter('Color', 'colors', facets.colors)}{attributeFilter('Subject', 'subjects', facets.subjects)}{attributeFilter('Mood', 'moods', facets.moods)}<FilterGroup title="Size" filterKey="sizes" values={facets.sizes.map((value) => ({ value, label: value }))} /><FilterGroup title="Availability" filterKey="availability" values={facets.availability.map((value) => ({ value, label: value === 'sold-out' ? 'Sold out' : 'Available' }))} /><section><h3 className="text-[10px] uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-3">Price Range</h3><div className="flex items-center gap-2"><input aria-label="Minimum price" type="number" min="0" placeholder="Min" value={minPrice} onChange={(event) => { setMinPrice(event.target.value); setPage(1); }} className="w-full min-w-0 rounded-lg border border-gray-200 dark:border-border-dark bg-gray-50 dark:bg-background-dark px-3 py-2.5 text-sm outline-none focus:border-logo-purple" /><span className="text-gray-400">-</span><input aria-label="Maximum price" type="number" min="0" placeholder="Max" value={maxPrice} onChange={(event) => { setMaxPrice(event.target.value); setPage(1); }} className="w-full min-w-0 rounded-lg border border-gray-200 dark:border-border-dark bg-gray-50 dark:bg-background-dark px-3 py-2.5 text-sm outline-none focus:border-logo-purple" /></div></section></div>;
-  const chips = [...categories.map((value) => ({ key: 'categories' as FilterKey, value, label: value })), ...artists.map((value) => ({ key: 'artists' as FilterKey, value, label: facets.artists.find((artist) => artist.value === value)?.label || value })), ...mediums.map((value) => ({ key: 'mediums' as FilterKey, value, label: value })), ...styles.map((value) => ({ key: 'styles' as FilterKey, value, label: value })), ...colors.map((value) => ({ key: 'colors' as FilterKey, value, label: value })), ...subjects.map((value) => ({ key: 'subjects' as FilterKey, value, label: value })), ...moods.map((value) => ({ key: 'moods' as FilterKey, value, label: value })), ...sizes.map((value) => ({ key: 'sizes' as FilterKey, value, label: value })), ...availability.map((value) => ({ key: 'availability' as FilterKey, value, label: value === 'sold-out' ? 'Sold out' : 'Available' }))];
 
-  return <div className="min-h-screen bg-background-light dark:bg-background-dark"><div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10"><div className="mb-7"><div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-5"><div><p className="text-xs uppercase tracking-[0.2em] text-logo-purple font-bold mb-2">The collection</p><h1 className="text-3xl md:text-4xl mb-0">Find your next artwork</h1></div><label className="relative w-full md:w-80"><Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search artworks, artists, categories…" aria-label="Search artworks" className="w-full rounded-xl border border-gray-200 dark:border-border-dark bg-white dark:bg-background-card-dark py-3.5 pl-11 pr-10 text-sm shadow-sm outline-none focus:border-logo-purple focus:ring-2 focus:ring-logo-purple/10" />{search && <button type="button" aria-label="Clear search" onClick={() => { setSearch(''); setPage(1); }} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-logo-purple"><X size={16} /></button>}</label></div><div className="flex items-center justify-between gap-3"><div className="flex flex-wrap gap-2">{chips.map((chip) => <button key={`${chip.key}-${chip.value}`} type="button" onClick={() => remove(chip.key, chip.value)} className="inline-flex items-center gap-1.5 rounded-full bg-logo-purple/10 px-3 py-1.5 text-xs font-semibold text-logo-purple">{chip.label}<X size={13} /></button>)}{(minPrice || maxPrice) && <button type="button" onClick={() => { setMinPrice(''); setMaxPrice(''); setPage(1); }} className="inline-flex items-center gap-1.5 rounded-full bg-logo-purple/10 px-3 py-1.5 text-xs font-semibold text-logo-purple">{minPrice || '0'} - {maxPrice || 'Any'}<X size={13} /></button>}</div><button type="button" onClick={() => setSheetOpen(true)} className="lg:hidden shrink-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 dark:border-border-dark px-3 py-2 text-sm font-semibold"><SlidersHorizontal size={16} /> Filters</button></div></div><div className="flex gap-8"><aside className="hidden lg:block w-64 shrink-0"><div className="sticky top-24 rounded-2xl border border-gray-100 dark:border-border-dark bg-white dark:bg-background-card-dark p-5"><div className="flex items-center justify-between mb-5"><h2 className="text-base mb-0">Filter by</h2>{hasFilters && <button type="button" onClick={clearAll} className="text-xs font-bold text-logo-purple">Clear All</button>}</div>{facetsLoading ? <div className="h-48 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" /> : filterContent}</div></aside><main className="min-w-0 flex-1"><div className="flex items-center justify-between mb-5"><p className="text-sm text-gray-500 mb-0">{loading ? 'Updating catalogue…' : `${pagination.total} artwork${pagination.total === 1 ? '' : 's'} found`}</p><select value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} className="rounded-lg border border-gray-200 dark:border-border-dark bg-white dark:bg-background-card-dark px-3 py-2 text-xs font-semibold outline-none"><option value="newest">Newest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="title_asc">Title</option></select></div>{loading ? <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">{[1, 2, 3].map((item) => <div key={item} className="aspect-[4/5] animate-pulse rounded-2xl bg-gray-100 dark:bg-gray-800" />)}</div> : error ? <div className="rounded-2xl border border-red-100 bg-red-50 p-8 text-center text-sm text-red-600">{error}<button type="button" onClick={() => window.location.reload()} className="block mx-auto mt-3 font-bold underline">Try Again</button></div> : products.length ? <><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">{products.map((product) => <ProductCard key={product._id} product={product} />)}</div>{pagination.pages > 1 && <div className="flex justify-center items-center gap-2 mt-10"><button type="button" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">Previous</button><span className="text-xs text-gray-500">Page {page} of {pagination.pages}</span><button type="button" disabled={page === pagination.pages} onClick={() => setPage((value) => Math.min(pagination.pages, value + 1))} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">Next</button></div>}</> : <div className="py-20 text-center"><Search className="mx-auto mb-4 text-gray-300" size={34} /><h2 className="text-xl">No artworks found</h2><p className="text-sm">Try a different search or remove a filter.</p>{hasFilters && <button type="button" onClick={clearAll} className="font-bold text-logo-purple text-sm">Clear All</button>}</div>}</main></div></div>{sheetOpen && <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden" onClick={() => setSheetOpen(false)}><div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white dark:bg-background-card-dark p-5" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between mb-6"><h2 className="text-xl mb-0">Filters</h2><button type="button" aria-label="Close filters" onClick={() => setSheetOpen(false)} className="rounded-full p-2 text-gray-500"><X /></button></div>{facetsLoading ? <div className="h-56 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" /> : filterContent}<div className="sticky bottom-0 -mx-5 mt-6 flex gap-3 border-t border-gray-100 dark:border-border-dark bg-white dark:bg-background-card-dark p-5"><button type="button" onClick={clearAll} className="flex-1 rounded-xl border border-logo-purple px-4 py-3 text-sm font-bold text-logo-purple">Clear All</button><button type="button" onClick={() => setSheetOpen(false)} className="flex-1 rounded-xl bg-logo-purple px-4 py-3 text-sm font-bold text-white">Apply filters</button></div></div></div>}</div>;
-};
-
-export default Shop;
+  useEffect(() => {
+    const controller = new AbortController();
+    axios.get('/api/products/facets', { signal: controller.signal }).then((response) => { if (!controller.signal.aborted) setFacets({ ...emptyFacets, ...response.data }); }).catch(() => { if (!controller.signal.aborted) setFacetsError(true); });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const requestParams = new URLSearchParams(query);
+      requestParams.set('limit', '12');
+      axios.get('/api/products', { params: requestParams, signal: controller.signal }).then((response) => {
+        if (controller.signal.aborted) return;
+        const data = unpackProducts(response.data);
+        setResult({ key: requestKey, products: data, pagination: response.data.pagination || { total: data.length, page: 1, limit: 12, pages: 1 }, error: false });
+      }).catch(() => { if (!controller.signal.aborted) setResult({ key: requestKey, products: [], pagination: { total: 0, page: 1, limit: 12, pages: 1 }, error: true }); });
+    }, 200);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [query, requestKey]);
+  useEffect(() => { if (location.hash === '#search-artworks') searchInput.current?.focus(); }, [location.hash]);
+  const activeFilters = filterGroups.flatMap(([key, facet]) => list(params, key).map((value) => ({ key, value, label: facet === 'artists' ? facets.artists.find((artist) => artist.value === value)?.label || value : value === 'sold-out' ? 'Sold out' : value })));
+  const hasFilters = activeFilters.length > 0 || Boolean(params.get('minPrice') || params.get('maxPrice') || params.get('q') || format);
+  const tabHref = (value?: CatalogFormat) => { const next = new URLSearchParams(params); next.delete('page'); if (value) next.set('format', value); else next.delete('format'); return `/shop${next.size ? `?${next}` : ''}`; };
+  const openFilters = () => { setDraft(new URLSearchParams(params)); dialog.current?.showModal(); };
+  const clear = () => setParams(new URLSearchParams());
+  return <div className="store-page store-shop store-container">
+    <div className="store-shop-heading"><div><p className="store-eyebrow">The collection</p><h1>Find your next artwork</h1></div><label className="store-search"><Search size={18} aria-hidden="true" /><input id="search-artworks" ref={searchInput} aria-label="Search artworks" placeholder="Search artworks, artists…" value={params.get('q') || ''} onChange={(event) => change((next) => { if (event.target.value) next.set('q', event.target.value); else next.delete('q'); }, true)} />{params.get('q') && <button className="store-icon-button" type="button" aria-label="Clear search" onClick={() => change((next) => next.delete('q'))}><X size={17} /></button>}</label></div>
+    <div className="store-shop-tabs" aria-label="Artwork format"><Link aria-current={!format ? 'page' : undefined} to={tabHref()}>All artwork</Link><Link aria-current={format === 'original' ? 'page' : undefined} to={tabHref('original')}>Original paintings</Link><Link aria-current={format === 'print' ? 'page' : undefined} to={tabHref('print')}>Art prints</Link></div>
+    <p className="store-service-note">₹99 shipping per order · India only, subject to serviceability</p>
+    <div className="store-shop-layout"><aside className="store-filters" aria-label="Catalog filters"><div className="store-filter-heading"><h2>Filter by</h2>{hasFilters && <button type="button" onClick={clear}>Clear all</button>}</div>{facetsError ? <p role="alert">Filters couldn’t load. <button className="store-text-link" onClick={() => window.location.reload()}>Try again</button></p> : <FilterFields facets={facets} params={params} change={change} />}</aside>
+      <div className="store-shop-results" aria-busy={loading}>
+        <div className="store-results-toolbar"><p role="status">{loading ? 'Updating catalog…' : error ? 'Catalog unavailable' : `${pagination.total} artwork${pagination.total === 1 ? '' : 's'}`}</p><div><button className="store-button store-button-outline store-filter-trigger" type="button" onClick={openFilters}><SlidersHorizontal size={16} />Filters{activeFilters.length ? ` (${activeFilters.length})` : ''}</button><label className="store-sort"><span className="sr-only">Sort artworks</span><select aria-label="Sort artworks" value={params.get('sort') || 'newest'} onChange={(event) => change((next) => next.set('sort', event.target.value))}><option value="newest">Newest</option><option value="price_asc">Listing price: low to high</option><option value="price_desc">Listing price: high to low</option><option value="title_asc">Title</option></select></label></div></div>
+        {(activeFilters.length > 0 || params.get('minPrice') || params.get('maxPrice')) && <div className="store-filter-chips">{activeFilters.map(({ key, value, label }) => <button type="button" key={`${key}-${value}`} aria-label={`Remove ${label} filter`} onClick={() => change((next) => toggleValue(next, key, value))}>{label}<X size={13} /></button>)}{(params.get('minPrice') || params.get('maxPrice')) && <button type="button" onClick={() => change((next) => { next.delete('minPrice'); next.delete('maxPrice'); })}>Listing price: {params.get('minPrice') || '0'} – {params.get('maxPrice') || 'Any'}<X size={13} /></button>}</div>}
+        {loading ? <div className="store-product-grid store-shop-grid" aria-label="Loading artworks">{[1,2,3,4,5,6].map((value) => <div key={value} className="store-card-skeleton" />)}</div> : error ? <div className="store-empty" role="alert"><h2>We couldn’t load the collection.</h2><p>Your filters are saved. Try again in a moment.</p><button className="store-button" onClick={() => { setRevision((value) => value + 1); }}>Try again</button></div> : products.length ? <><div className="store-product-grid store-shop-grid">{products.map((product, index) => <ProductCard key={product._id} product={product} format={format} priority={index < 4} />)}</div>{pagination.pages > 1 && <nav className="store-pagination" aria-label="Catalog pages"><button className="store-button store-button-outline" disabled={page <= 1} onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('page', String(page - 1)); return next; })}>Previous</button><span>Page {pagination.page} of {pagination.pages}</span><button className="store-button store-button-outline" disabled={page >= pagination.pages} onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('page', String(page + 1)); return next; })}>Next</button></nav>}</> : <div className="store-empty"><Search aria-hidden="true" size={30} /><h2>No artworks found</h2><p>Try a different search or remove a filter.</p>{hasFilters && <button className="store-button store-button-outline" onClick={clear}>Clear all</button>}</div>}
+      </div>
+    </div>
+    <dialog className="store-dialog store-filter-dialog" ref={dialog} aria-labelledby="filters-title" onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}><div className="store-dialog-heading"><h2 id="filters-title">Filters</h2><button className="store-icon-button" type="button" aria-label="Close filters" onClick={() => dialog.current?.close()}><X /></button></div><div className="store-filter-dialog-body">{facetsError ? <p role="alert">Filters couldn’t load. Please refresh to try again.</p> : <FilterFields facets={facets} params={draft} change={(edit) => setDraft((current) => { const next = new URLSearchParams(current); edit(next); return next; })} />}</div><div className="store-dialog-actions"><button className="store-button store-button-outline" onClick={() => setDraft((current) => { const next = new URLSearchParams(current); filterGroups.forEach(([key]) => next.delete(key)); next.delete('minPrice'); next.delete('maxPrice'); return next; })}>Clear filters</button><button className="store-button" onClick={() => { const next = new URLSearchParams(draft); next.delete('page'); setParams(next); dialog.current?.close(); }}>Apply filters</button></div></dialog>
+  </div>;
+}

@@ -11,6 +11,8 @@ import Shop from './pages/Shop.tsx';
 import ProductDetails from './pages/ProductDetails.tsx';
 import Cart from './pages/Cart.tsx';
 import Checkout from './pages/Checkout.tsx';
+import Returns from './pages/Returns';
+import AdminReturns from './pages/AdminReturns';
 import Success from './pages/Success.tsx';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -154,6 +156,9 @@ function App() {
                       <Success />
                     </AuthRequiredRoute>
                   } />
+                  <Route path="returns" element={<AuthRequiredRoute><Returns /></AuthRequiredRoute>} />
+                  <Route path="returns/:orderId" element={<AuthRequiredRoute><Returns /></AuthRequiredRoute>} />
+                  <Route path="admin/returns" element={<AdminRoute><AdminReturns /></AdminRoute>} />
                   <Route path="login" element={<Login />} />
                   <Route path="register" element={<Register />} />
                   <Route path="verify-email" element={<VerifyEmail />} />

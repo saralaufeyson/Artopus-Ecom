@@ -27,7 +27,10 @@ const variantValidationSchema = Joi.object({
   size: Joi.string().allow('', null).optional(),
   price: Joi.number().min(0).allow(null, '').optional(),
   dimensions: Joi.string().allow('', null).optional(),
-  stockQuantity: Joi.number().integer().min(0).optional()
+  stockQuantity: Joi.number().integer().min(0).optional(),
+  isCustom: Joi.boolean().optional(),
+  isPersonalized: Joi.boolean().optional(),
+  customTimeline: Joi.string().max(1000).allow('').optional(),
 });
 
 const attributeValuesSchema = Joi.array().items(Joi.string().trim().min(1).max(80)).max(30).optional();
@@ -39,6 +42,9 @@ export const productCreateSchema = Joi.object({
   price: Joi.number().min(0).required(),
   category: Joi.string().required(),
   stockQuantity: Joi.number().integer().min(0).optional(),
+  isCustom: Joi.boolean().optional(),
+  isPersonalized: Joi.boolean().optional(),
+  customTimeline: Joi.string().max(1000).allow('').optional(),
   imageUrl: Joi.string().uri().allow('').optional(),
   artistId: Joi.string().optional(),
   artistUserId: Joi.string().optional(),
@@ -70,6 +76,9 @@ export const productUpdateSchema = Joi.object({
   price: Joi.number().min(0).optional(),
   category: Joi.string().optional(),
   stockQuantity: Joi.number().integer().min(0).optional(),
+  isCustom: Joi.boolean().optional(),
+  isPersonalized: Joi.boolean().optional(),
+  customTimeline: Joi.string().max(1000).allow('').optional(),
   imageUrl: Joi.string().uri().allow('').optional(),
   artistId: Joi.string().optional(),
   artistUserId: Joi.string().optional(),
@@ -151,6 +160,7 @@ export const artistProfileUpdateSchema = Joi.object({
 });
 
 export const createIntentSchema = Joi.object({
+  quoteFingerprint: Joi.string().hex().length(64).optional(),
   items: Joi.array().items(Joi.object({
     productId: Joi.string().required(),
     quantity: Joi.number().integer().min(1).required(),
@@ -189,6 +199,9 @@ export const artistProductSchema = Joi.object({
   category: Joi.string().required(),
   type: Joi.string().valid('original-artwork', 'merchandise').required(),
   stockQuantity: Joi.number().integer().min(0).optional(),
+  isCustom: Joi.boolean().optional(),
+  isPersonalized: Joi.boolean().optional(),
+  customTimeline: Joi.string().max(1000).allow('').optional(),
   imageUrl: Joi.string().uri().allow('').optional(),
   medium: Joi.string().allow('', null).optional(),
   style: Joi.string().trim().max(80).allow('', null).optional(),

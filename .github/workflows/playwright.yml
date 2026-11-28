@@ -5,6 +5,62 @@ on:
   pull_request:
     branches: [ main, master ]
 jobs:
+  payment-safety:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      MONGOMS_VERSION: 7.0.14
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install server dependencies
+      run: npm ci --prefix server --include=dev --ignore-scripts
+    - name: Lint payment safety changes
+      run: npm run lint:payments --prefix server
+    - name: Run isolated payment and inventory regressions
+      run: npm run test:payments --prefix server
+    - name: Lint commerce policy changes
+      run: npm run lint:policy --prefix server
+    - name: Run shipping, returns, cancellation and refund regressions
+      run: npm run test:policy --prefix server
+    - name: Lint read-only catalog changes
+      run: npm run lint:catalog --prefix server
+    - name: Run isolated read-only catalog format regressions
+      run: npm run test:catalog --prefix server
+    - name: Install client dependencies
+      run: npm ci --prefix client --include=dev --ignore-scripts
+    - name: Lint commerce client changes
+      run: npm run lint:commerce --prefix client
+    - name: Lint storefront changes
+      run: npm run lint:storefront --prefix client
+    - name: Build client
+      run: npm run build --prefix client
+    - name: Install browser regression dependencies
+      run: npm ci --include=dev --ignore-scripts
+    - name: Install Chromium
+      run: npx playwright install --with-deps chromium
+    - name: Run mocked desktop and mobile commerce regressions
+      run: npx playwright test --config playwright.commerce.config.ts
+  ui-consistency:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install browser test dependencies
+      run: npm ci --include=dev --ignore-scripts
+    - name: Install client dependencies
+      run: npm ci --prefix client --include=dev --ignore-scripts
+    - name: Lint shared UI changes
+      run: npm run lint:ui --prefix client
+    - name: Install Chromium
+      run: npx playwright install --with-deps chromium
+    - name: Test customer, admin and artist UI with isolated API fixtures
+      run: npx playwright test --config playwright.ui.config.ts
   test:
     timeout-minutes: 60
     runs-on: ubuntu-latest

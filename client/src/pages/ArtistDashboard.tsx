@@ -201,7 +201,10 @@ const ArtistDashboard: React.FC = () => {
     if (!artist?._id || !statusDrafts[orderId]) return;
     try {
       setUpdatingOrderId(orderId);
+      const actual = window.prompt('Actual event timestamp (ISO 8601 including timezone)');
+      if (!actual) return;
       const res = await axiosInstance.patch(`/api/orders/${orderId}/status`, {
+        occurredAt: actual,
         artistId: artist._id,
         status: statusDrafts[orderId],
       });

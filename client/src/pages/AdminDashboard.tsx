@@ -737,12 +737,15 @@ const AdminDashboard = () => {
   };
 
   const updateOrderStatus = async (id: string, status: string) => {
+    const actual = window.prompt('Actual event timestamp (ISO 8601, including timezone), e.g. 2026-11-18T15:30:00+05:30');
+    if (!actual) return;
     try {
       await axios.patch(`/api/orders/admin/orders/${id}/status`, {
+        occurredAt: actual,
         status,
         ...(orderDrafts[id] || {}),
       });
-      toast.success(`Order marked as ${status}`);
+      toast.success(`Order event recorded: ${status}`);
       await fetchData();
     } catch (err) {
       toast.error('Failed to update status');
@@ -775,6 +778,7 @@ const AdminDashboard = () => {
     <div className="admin-dashboard">
       <div className="admin-sidebar">
         <h2 className="admin-sidebar-title">Admin Center</h2>
+        <a className="admin-nav-button" href="/admin/returns">Returns & Grievances</a>
         <nav className="admin-nav">
           <button onClick={() => setActiveTab('metrics')} className={`admin-nav-button ${activeTab === 'metrics' ? 'active' : ''}`}>Summary</button>
           <button onClick={() => setActiveTab('view-products')} className={`admin-nav-button ${activeTab === 'view-products' ? 'active' : ''}`}>Products</button>
@@ -1656,8 +1660,8 @@ const AdminDashboard = () => {
                       onChange={(e) => updateOrderStatus(order._id, e.target.value)} 
                       className="form-select max-w-[200px]"
                     >
-                      <option value="succeeded">Paid (Processing)</option>
-                      <option value="shipped">Shipped</option>
+                      <option value="succeeded" disabled>Paid (Processing)</option>
+                      <option value="production_started">Production started (custom)</option><option value="shipped">Shipped</option>
                       <option value="delivered">Delivered</option>
                     </select>
                   </div>

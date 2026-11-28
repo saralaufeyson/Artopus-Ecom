@@ -7,13 +7,19 @@
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:ci": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --coverage",
+    "test:payments": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/payments.safety.test.js tests/phonepe.contract.test.js tests/e2e.checkout.test.js tests/original.reservation.test.js tests/checkout.concurrency.test.js tests/payments.insufficient.test.js tests/webhook.idempotency.test.js tests/webhook.invalid.test.js tests/webhook.signature.test.js tests/orders.admin_protect.test.js",
+    "lint:payments": "eslint --no-eslintrc --config .eslintrc.payment.cjs app.js routes/payments.js utils/phonepe.js models/Order.js tests/env.cjs tests/payments.safety.test.js tests/phonepe.contract.test.js --max-warnings=0",
     "lint": "eslint . --ext .js --max-warnings=0",
     "prepare:hooks": "husky install",
     "dev": "nodemon index.js",
     "start": "node index.js",
     "seed": "node scripts/seedAdmin.js",
     "seed:artworks": "node scripts/seedArtworks.js",
-    "seed:artist": "node scripts/seedArtistSara.js"
+    "seed:artist": "node scripts/seedArtistSara.js",
+    "test:policy": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/commerce.policy.test.js",
+    "lint:policy": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/commercePolicy.js routes/returns.js routes/orders.js utils/commercePolicy.js models/CommercePolicy.js models/Return.js models/Product.js validation/schemas.js tests/commerce.policy.test.js --max-warnings=0",
+    "test:catalog": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --runTestsByPath tests/catalog.format.test.js",
+    "lint:catalog": "eslint --no-eslintrc --config .eslintrc.payment.cjs routes/products.js tests/catalog.format.test.js --max-warnings=0"
   },
   "keywords": [],
   "author": "",

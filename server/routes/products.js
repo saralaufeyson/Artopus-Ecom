@@ -3,7 +3,6 @@ import Product from '../models/Product.js';
 import Artist from '../models/Artist.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { adminMiddleware } from '../middleware/admin.js';
-import { artistMiddleware } from '../middleware/artist.js';
 import { productCreateSchema, productUpdateSchema } from '../validation/schemas.js';
 import {
   getOptimizedCloudinaryUrl,
@@ -156,7 +155,7 @@ router.get('/facets', async (req, res, next) => {
 // GET /api/products?type=&category=&artist=&medium=&size=&q=&minPrice=&maxPrice=&inStock=&availability=&page=&limit=
 router.get('/', async (req, res, next) => {
   try {
-    const { type, q, sort, featured, minPrice, maxPrice, inStock, page = 1, limit = 12 } = req.query;
+    const { type, q, sort, featured, minPrice, maxPrice, inStock, format, page = 1, limit = 12 } = req.query;
     const category = getListParam(req.query.category);
     const artist = getListParam(req.query.artist || req.query.artistId);
     const medium = getListParam(req.query.medium);
@@ -168,6 +167,30 @@ router.get('/', async (req, res, next) => {
     const availability = getListParam(req.query.availability);
     const conditions = [...publicProductConditions];
 
+    // Read-only format browsing. Match a format exposed by the purchase panel;
+    // never advertise an original because a different print variant has stock.
+    let formatStock;
+    if (format === 'original') {
+      conditions.push({ type: 'original-artwork' }, { $or: [
+        { variants: { $elemMatch: { category: 'Original' } } },
+        { 'variants.0': { $exists: false } },
+      ] });
+      if (size.length) conditions.push({ variants: { $elemMatch: { category: 'Original', size: { $in: size } } } });
+      formatStock = { $and: [
+        { inventoryStatus: { $nin: ['sold', 'reserved'] } },
+        { stockQuantity: { $gt: 0 } },
+        { $or: [{ 'variants.0': { $exists: false } }, { variants: { $elemMatch: { category: 'Original', stockQuantity: { $gt: 0 } } } }] },
+      ] };
+    } else if (format === 'print') {
+      conditions.push({ variants: { $elemMatch: { category: 'Print on Demand' } } });
+      formatStock = { inventoryStatus: { $ne: 'sold' }, variants: { $elemMatch: {
+        category: 'Print on Demand', stockQuantity: { $gt: 0 }, ...(size.length ? { size: { $in: size } } : {}),
+      } } };
+      if (size.length) conditions.push({ variants: { $elemMatch: { category: 'Print on Demand', size: { $in: size } } } });
+    }
+    if (formatStock && (inStock === 'true' || (availability.includes('available') && !availability.includes('sold-out')))) conditions.push(formatStock);
+    if (formatStock && availability.includes('sold-out') && !availability.includes('available')) conditions.push({ $nor: [formatStock] });
+
     if (type) conditions.push({ type });
     if (category.length) conditions.push({ category: { $in: category } });
     if (artist.length) conditions.push({ $or: [{ artistId: { $in: artist } }, { artistName: { $in: artist } }] });
@@ -177,7 +200,7 @@ router.get('/', async (req, res, next) => {
     if (subjects.length) conditions.push({ subjects: { $in: subjects } });
     if (moods.length) conditions.push({ moods: { $in: moods } });
     if (size.length) conditions.push({ 'variants.size': { $in: size } });
-    if (availability.length && !(availability.includes('available') && availability.includes('sold-out'))) {
+    if (!formatStock && availability.length && !(availability.includes('available') && availability.includes('sold-out'))) {
       conditions.push(availability.includes('available')
         ? { $or: [{ stockQuantity: { $gt: 0 } }, { 'variants.stockQuantity': { $gt: 0 } }] }
         : { stockQuantity: { $lte: 0 }, variants: { $not: { $elemMatch: { stockQuantity: { $gt: 0 } } } } });
@@ -192,13 +215,13 @@ router.get('/', async (req, res, next) => {
     }
 
     // Stock availability filtering
-    if (inStock === 'true') {
+    if (!formatStock && inStock === 'true') {
       conditions.push({ $or: [{ stockQuantity: { $gt: 0 } }, { 'variants.stockQuantity': { $gt: 0 } }] });
     }
 
     // Enhanced search
     if (q) {
-      const escapedQ = String(q).replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const escapedQ = String(q).replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
       conditions.push({
         $or: [
           { title: new RegExp(escapedQ, 'i') }, 
@@ -414,6 +437,9 @@ router.post('/', authMiddleware, adminMiddleware, (req, res, next) => {
       images: req.body.images || [],
       stockQuantity: inventory.stockQuantity,
       variants: inventory.variants,
+      isCustom: req.body.isCustom,
+      isPersonalized: req.body.isPersonalized,
+      customTimeline: req.body.customTimeline,
       inventoryStatus: inventory.inventoryStatus,
       artistId,
       artistUserId,

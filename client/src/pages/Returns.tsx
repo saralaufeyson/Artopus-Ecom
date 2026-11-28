@@ -1,281 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { useParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle, Clock, XCircle } from 'lucide-react';
-import { ToastContainer, toast } from 'react-toastify';
+import { commerceError } from '../utils/commercePolicy';
 
-interface ReturnRequest {
-  _id: string;
-  orderId: any;
-  reason: {
-    code: string;
-    label: string;
-  };
-  description: string;
-  requestedAmount: number;
-  approvedAmount: number;
-  status: 'requested' | 'approved' | 'rejected' | 'refunded' | 'completed';
-  rejectionReason?: string;
-  refundTransactionId?: string;
-  createdAt: string;
+export interface ReturnRequest {
+  _id: string; orderId?: { _id: string }; kind: string; reason: { label: string };
+  description: string; requestedAmount: number; approvedAmount: number; status: string;
+  manualReview: boolean; reverseShippingPayer: string; rejectionReason?: string;
+  refundTransactionId?: string; refundVerifiedAt?: string; createdAt: string;
+  acknowledgedAt?: string; acknowledgementDueAt?: string; resolutionDueAt?: string; resolution?: string;
+  returnReceivedDate?: string;
 }
-
+interface Order { _id: string; totalAmount: number; status: string }
+interface Item { orderItemId: string; title: string; buyerOptionLabel: string; quantity: number; availableQuantity: number; discretionary: { eligible: boolean; reason: string; deadline?: string; manualReview?: boolean } }
 const Returns: React.FC = () => {
   const params = useParams();
-  const [returns, setReturns] = useState<ReturnRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [requestingReturn, setRequestingReturn] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
-    orderId: params.orderId || '',
-    reason: '',
-    description: '',
-    photos: [] as string[],
-  });
-  const [returnReasons, setReturnReasons] = useState<any[]>([]);
-
+  const [requests, setRequests] = useState<ReturnRequest[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [orderId, setOrderId] = useState(params.orderId || '');
+  const [reasons, setReasons] = useState<Array<{ code: string; label: string; kind: string }>>([]);
+  const [reason, setReason] = useState('changed_mind');
+  const [description, setDescription] = useState('');
+  const [items, setItems] = useState<Item[]>([]);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reference = useRef(crypto.randomUUID());
+  const kind = reasons.find((r) => r.code === reason)?.kind;
+  const reload = () => axios.get('/api/returns').then((r) => setRequests(r.data));
   useEffect(() => {
-    fetchReturns();
-    fetchReturnReasons();
+    Promise.all([reload(), axios.get('/api/orders/my-orders').then((r) => setOrders(r.data)), axios.get('/api/returns/config/reasons').then((r) => setReasons(r.data.reasons))])
+      .catch(() => setError('Could not load requests. Refresh to try again.'));
   }, []);
-
-  const fetchReturns = async () => {
+  useEffect(() => {
+    const controller = new AbortController(); setItems([]); setQuantities({});
+    if (orderId) axios.get(`/api/returns/eligibility/${orderId}`, { signal: controller.signal }).then((r) => setItems(r.data.items)).catch((e) => { if (!controller.signal.aborted) setError(e.response?.data?.message || 'Could not load purchased items.'); });
+    return () => controller.abort();
+  }, [orderId]);
+  useEffect(() => { reference.current = crypto.randomUUID(); }, [orderId, reason, description, quantities]);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
-      setLoading(true);
-      const res = await axios.get('/api/returns');
-      setReturns(res.data);
-    } catch (error) {
-      console.error('Error fetching returns:', error);
-      toast.error('Failed to load returns');
-    } finally {
-      setLoading(false);
-    }
+      const r = await axios.post('/api/returns', { orderId: orderId || undefined, reason, description, idempotencyKey: reference.current,
+        items: kind === 'grievance' ? [] : Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([orderItemId, quantity]) => ({ orderItemId, quantity })) });
+      setMessage(`Request received. Reference: ${r.data.data._id}`); setDescription(''); setQuantities({}); await reload();
+    } catch (e: unknown) { setError(commerceError(e, 'Submission could not be confirmed. Retry with the same details.')); }
+    finally { setBusy(false); }
   };
-
-  const fetchReturnReasons = async () => {
-    try {
-      const res = await axios.get('/api/returns/config/reasons');
-      setReturnReasons(res.data.reasons);
-    } catch (error) {
-      console.error('Error fetching reasons:', error);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!formData.orderId || !formData.reason || !formData.description) {
-      toast.error('Please fill all required fields');
-      return;
-    }
-
-    try {
-      setRequestingReturn(true);
-      await axios.post('/api/returns', {
-        orderId: formData.orderId,
-        reason: formData.reason,
-        description: formData.description,
-        photos: formData.photos,
-      });
-
-      toast.success('Return request submitted successfully');
-      setShowForm(false);
-      setFormData({ orderId: '', reason: '', description: '', photos: [] });
-      fetchReturns();
-    } catch (error: any) {
-      const message = error.response?.data?.message || 'Failed to submit return request';
-      toast.error(message);
-    } finally {
-      setRequestingReturn(false);
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'approved':
-        return <CheckCircle className="text-green-500" size={20} />;
-      case 'requested':
-        return <Clock className="text-yellow-500" size={20} />;
-      case 'rejected':
-        return <XCircle className="text-red-500" size={20} />;
-      case 'refunded':
-      case 'completed':
-        return <CheckCircle className="text-green-500" size={20} />;
-      default:
-        return <AlertCircle className="text-gray-500" size={20} />;
-    }
-  };
-
-  const getStatusBadgeColor = (status: string) => {
-    switch (status) {
-      case 'approved':
-        return 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300';
-      case 'requested':
-        return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300';
-      case 'rejected':
-        return 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300';
-      case 'refunded':
-      case 'completed':
-        return 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300';
-      default:
-        return 'bg-gray-100 text-gray-800';
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="container-custom py-20">
-        <div className="max-w-4xl mx-auto">
-          <div className="flex justify-center">
-            <div className="w-12 h-12 border-4 border-logo-purple/30 border-t-logo-purple rounded-full animate-spin"></div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="container-custom py-12">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">Returns & Refunds</h1>
-            <p className="text-gray-600 dark:text-gray-300">Manage your return requests and refunds</p>
-          </div>
-          <button
-            onClick={() => setShowForm(!showForm)}
-            className="px-6 py-2 bg-logo-purple text-white rounded-lg font-semibold hover:bg-logo-purple/90 transition-colors"
-          >
-            {showForm ? 'Cancel' : 'Request Return'}
-          </button>
-        </div>
-
-        {/* Return Request Form */}
-        {showForm && (
-          <div className="bg-white dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-800 p-6 mb-8">
-            <h2 className="text-xl font-bold mb-6">Submit Return Request</h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-semibold mb-2">Order ID *</label>
-                <input
-                  type="text"
-                  placeholder="Select order to return"
-                  value={formData.orderId}
-                  onChange={(e) => setFormData({ ...formData, orderId: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-logo-purple"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2">Reason for Return *</label>
-                <select
-                  value={formData.reason}
-                  onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-logo-purple"
-                  required
-                >
-                  <option value="">Select a reason</option>
-                  {returnReasons.map((reason) => (
-                    <option key={reason.code} value={reason.code}>
-                      {reason.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold mb-2">Description *</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Please describe the issue in detail..."
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-logo-purple"
-                  rows={4}
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={requestingReturn}
-                className="w-full px-6 py-3 bg-logo-purple text-white rounded-lg font-semibold hover:bg-logo-purple/90 disabled:opacity-50 transition-colors"
-              >
-                {requestingReturn ? 'Submitting...' : 'Submit Return Request'}
-              </button>
-            </form>
-          </div>
-        )}
-
-        {/* Returns List */}
-        <div className="space-y-4">
-          {returns.length === 0 ? (
-            <div className="text-center py-12 bg-gray-50 dark:bg-gray-900 rounded-lg">
-              <p className="text-gray-500 dark:text-gray-400">No return requests yet</p>
-            </div>
-          ) : (
-            returns.map((returnRequest) => (
-              <div
-                key={returnRequest._id}
-                className="bg-white dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-800 p-6"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-4">
-                    {getStatusIcon(returnRequest.status)}
-                    <div>
-                      <h3 className="font-bold text-gray-900 dark:text-white">
-                        Return for Order #{returnRequest.orderId?._id?.slice(-8) || 'N/A'}
-                      </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        {new Date(returnRequest.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </div>
-                  <span className={`px-3 py-1 rounded-full text-sm font-semibold ${getStatusBadgeColor(returnRequest.status)}`}>
-                    {returnRequest.status.charAt(0).toUpperCase() + returnRequest.status.slice(1)}
-                  </span>
-                </div>
-
-                <div className="space-y-2 mb-4">
-                  <p>
-                    <span className="font-semibold text-gray-700 dark:text-gray-300">Reason: </span>
-                    <span className="text-gray-600 dark:text-gray-400">{returnRequest.reason.label}</span>
-                  </p>
-                  <p>
-                    <span className="font-semibold text-gray-700 dark:text-gray-300">Description: </span>
-                    <span className="text-gray-600 dark:text-gray-400">{returnRequest.description}</span>
-                  </p>
-                  <p>
-                    <span className="font-semibold text-gray-700 dark:text-gray-300">Requested Amount: </span>
-                    <span className="text-gray-600 dark:text-gray-400">${returnRequest.requestedAmount.toFixed(2)}</span>
-                  </p>
-                  {returnRequest.approvedAmount > 0 && (
-                    <p>
-                      <span className="font-semibold text-gray-700 dark:text-gray-300">Approved Amount: </span>
-                      <span className="text-green-600 dark:text-green-400">${returnRequest.approvedAmount.toFixed(2)}</span>
-                    </p>
-                  )}
-                  {returnRequest.rejectionReason && (
-                    <p>
-                      <span className="font-semibold text-gray-700 dark:text-gray-300">Rejection Reason: </span>
-                      <span className="text-red-600 dark:text-red-400">{returnRequest.rejectionReason}</span>
-                    </p>
-                  )}
-                  {returnRequest.refundTransactionId && (
-                    <p>
-                      <span className="font-semibold text-gray-700 dark:text-gray-300">Refund ID: </span>
-                      <span className="text-gray-600 dark:text-gray-400">{returnRequest.refundTransactionId}</span>
-                    </p>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-      <ToastContainer />
-    </div>
-  );
+  return <div className="container-custom py-12 max-w-4xl"><h1 className="text-3xl font-bold mb-4">Returns & Grievances</h1>
+    <p className="mb-4">Seven-calendar-day discretionary returns apply to eligible purchased options from actual delivery. Statutory complaints, including late delivery, remain available for every category. <Link className="underline" to="/return-refund-cancellation-policy">Read the policy</Link>.</p>
+    <form onSubmit={submit} className="checkout-card space-y-4"><h2 className="text-xl font-bold">Submit a request</h2>
+      <label className="block">Reason<select className="checkout-input" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy}>{reasons.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></label>
+      <label className="block">Order {kind === 'grievance' ? '(optional)' : ''}<select className="checkout-input" value={orderId} required={kind !== 'grievance'} onChange={(e) => setOrderId(e.target.value)} disabled={busy}><option value="">Select an order</option>{orders.map((o) => <option key={o._id} value={o._id}>#{o._id.slice(-8)} · {o.status} · ₹{o.totalAmount.toFixed(2)}</option>)}</select></label>
+      {kind !== 'grievance' && items.map((item) => <div key={item.orderItemId} className="border-b pb-3"><p>{item.title} · {item.buyerOptionLabel}</p><p className="text-sm">{item.discretionary.eligible ? `Discretionary deadline: ${new Date(item.discretionary.deadline!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : item.discretionary.reason} Statutory complaints remain available.</p>
+        <label>Quantity<input aria-label={`Quantity for ${item.title} ${item.buyerOptionLabel}`} className="checkout-input" type="number" min="0" max={kind === 'statutory' ? item.quantity : item.availableQuantity} value={quantities[item.orderItemId] || 0} onChange={(e) => setQuantities({ ...quantities, [item.orderItemId]: Number(e.target.value) })} disabled={busy} /></label>
+      </div>)}
+      <label className="block">Details<textarea className="checkout-input" required maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} /></label>
+      {kind === 'discretionary' && <p>Customer pays reverse shipping. For damaged, defective, incorrect or materially misrepresented items, choose the matching statutory reason.</p>}
+      <button className="auth-button" disabled={busy}>{busy ? 'Submitting…' : 'Submit request'}</button>
+      {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    </form>
+    <h2 className="text-xl font-bold my-6">Track requests</h2><button className="underline mb-4" onClick={() => reload().catch(() => setError('Could not refresh requests.'))}>Refresh statuses</button>
+    {requests.map((r) => <article key={r._id} className="checkout-card mb-4 space-y-2"><h3 className="font-bold">Reference {r._id}</h3><p>{r.reason.label} · {r.kind}</p>
+      <p>Status: {r.status.replaceAll('_', ' ')}{r.manualReview ? ' · manual review required' : ''}</p><p>{r.description}</p>
+      <p>Acknowledgement: {r.acknowledgedAt ? new Date(r.acknowledgedAt).toLocaleString() : r.acknowledgementDueAt ? `Pending; due ${new Date(r.acknowledgementDueAt).toLocaleString()}` : 'Historical acknowledgement not recorded; contact Artopus'}</p>
+      <p>Resolution target: {r.resolutionDueAt ? new Date(r.resolutionDueAt).toLocaleString() : 'Historical target not recorded'}</p>
+      {r.requestedAmount > 0 && <p>Requested: ₹{r.requestedAmount.toFixed(2)} · Approved: ₹{r.approvedAmount.toFixed(2)}</p>}
+      <p>{r.refundVerifiedAt ? `Completed refund verified ${new Date(r.refundVerifiedAt).toLocaleString()}` : 'No completed refund verified.'}</p>
+      {r.refundTransactionId && <p>Refund reference: {r.refundTransactionId}</p>}
+      {r.reverseShippingPayer !== 'not_applicable' && <p>Applicable reverse shipping: {r.reverseShippingPayer === 'artopus' ? 'Artopus pays' : 'Customer pays'}</p>}
+      {r.rejectionReason && <p>Review decision: {r.rejectionReason}</p>}{r.resolution && <p>Resolution: {r.resolution}</p>}
+    </article>)}
+    <p>Need help without signing in? Email <a className="underline" href="mailto:contact@artopusindia.com">contact@artopusindia.com</a> with your order or request reference.</p>
+  </div>;
 };
-
 export default Returns;

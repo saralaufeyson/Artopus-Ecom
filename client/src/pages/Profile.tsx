@@ -511,6 +511,7 @@ const Profile: React.FC = () => {
                           <div>
                             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-0.5">Order ID</p>
                             <p className="font-mono text-sm text-gray-900 dark:text-white">#{order._id}</p>
+                            <Link className="text-sm underline" to={`/returns/${order._id}`}>Returns, cancellations & grievances</Link>
                           </div>
                           <div>
                             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-0.5">Status</p>

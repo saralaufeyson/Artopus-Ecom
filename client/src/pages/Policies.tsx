@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { deliveryEstimate, useCommercePolicy } from '../utils/commercePolicy';
+import React, { useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ArrowLeft, CheckCircle2, ShieldAlert } from 'lucide-react';
@@ -16,16 +17,11 @@ interface PoliciesProps {
 
 const Policies: React.FC<PoliciesProps> = ({ activeTab }) => {
   const navigate = useNavigate();
-  const [activeSection, setActiveSection] = useState<string>(activeTab);
+  const policy = useCommercePolicy();
   const rightPaneRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   
-  const sectionRefs = {
-    terms: useRef<HTMLDivElement>(null),
-    privacy: useRef<HTMLDivElement>(null),
-    refund: useRef<HTMLDivElement>(null),
-    shipping: useRef<HTMLDivElement>(null),
-  };
+  const sectionRefs = useRef<Record<PolicySection['id'], HTMLDivElement | null>>({ terms: null, privacy: null, refund: null, shipping: null });
 
   const routeMap = {
     terms: '/terms-and-conditions',
@@ -227,57 +223,20 @@ const sections: PolicySection[] = [
     number: 3,
     title: 'Shipping Policy',
     content: [
-      'Last Updated: August 2026',
+      `Policy version: ${policy?.version || 'artopus-india-2026-11-18'}`,
+      '1. Shipping coverage and charge',
+      'Shipping is available within India only, subject to serviceability of the delivery PIN code. Checkout checks the address before payment.',
+      'A fixed ₹99 shipping charge applies once per order, not per item. ₹99 includes applicable shipping GST. Product taxes and the full payable total are shown at checkout before payment.',
+      '2. Processing and delivery estimates',
+      deliveryEstimate(policy),
+      'Custom and personalized product timelines must be communicated before purchase. Delivery estimates can vary with courier operations, destination and holidays; they are not guaranteed dates.',
+      '3. Tracking and delivery issues',
+      'Available dispatch and shipment tracking details appear in your order history. Please provide a complete and accurate delivery address.',
+      'Report delayed or missing deliveries through Returns & Grievances (/returns), or contact@artopusindia.com. Statutory consumer rights, including applicable remedies for late delivery, remain available.',
+      '4. Damaged, defective, incorrect or materially misrepresented products',
+      'Contact Artopus with your order reference and description. Photos may help investigation but are not a mandatory condition for submitting a complaint. Artopus bears applicable reverse shipping costs for these issues.',
+      'Contact: contact@artopusindia.com · +91 8073424401',
 
-      'At Sasirekha Creations, we aim to process and deliver your orders safely and within the estimated delivery timeframe. This Shipping Policy explains how orders placed through https://artopusindia.com/ are processed and delivered.',
-
-      '1. Order Processing',
-      'Orders are generally processed within 1–2 business days after successful payment confirmation.',
-      'Orders placed on Sundays or public holidays will be processed on the next business day.',
-
-      '2. Shipping Coverage',
-      'We deliver orders to serviceable locations across India, subject to the availability of courier services at the customer’s delivery address.',
-
-      '3. Delivery Timeframe',
-      'Orders are generally delivered within 5–7 business days from the date of dispatch.',
-      'Delivery timelines may vary depending on the destination, courier partner, weather conditions, public holidays, logistical conditions, or other circumstances beyond our reasonable control.',
-
-      '4. Shipping Charges',
-      'Applicable shipping charges, if any, will be displayed during checkout before the customer completes payment.',
-      'Shipping charges may vary depending on the delivery location, order size, weight, or applicable promotional offers.',
-
-      '5. Order Tracking',
-      'Once your order has been dispatched, tracking information may be provided through email, SMS, WhatsApp, or other available communication channels.',
-      'Customers can use the tracking information to monitor the status of their shipment.',
-
-      '6. Delivery Attempts',
-      'Our courier partners will make reasonable attempts to deliver the order to the address provided by the customer.',
-      'Delivery may be delayed or unsuccessful due to:',
-      '- Incorrect or incomplete address.',
-      '- Customer unavailability.',
-      '- Incorrect contact information.',
-      '- Refusal to accept the shipment.',
-      '- Restricted delivery locations.',
-      '- Courier service limitations.',
-      'Additional delivery or re-shipping charges may apply where the delivery failure is caused by incorrect information or customer-related reasons.',
-
-      '7. Delayed Deliveries',
-      'We make reasonable efforts to meet the estimated delivery timeframe. However, delays may occur due to courier operations, weather conditions, natural disasters, public holidays, strikes, technical issues, or other circumstances beyond our control.',
-      'Such delays do not automatically qualify for cancellation or refund.',
-
-      '8. Incorrect Shipping Information',
-      'Customers are responsible for providing accurate and complete delivery information at the time of placing an order.',
-      'Sasirekha Creations shall not be responsible for delivery failures resulting from incorrect or incomplete information provided by the customer.',
-
-      '9. Damaged Packages',
-      'Customers are advised to inspect the package at the time of delivery. If the package appears visibly damaged or tampered with, customers should document the issue with photographs or videos and contact us as soon as possible.',
-      'Any claim relating to damaged or incorrect products will be handled according to our applicable Return & Refund Policy.',
-
-      '10. Contact Us',
-      'For shipping-related questions or assistance, please contact:',
-      'Sasirekha Creations',
-      'Second Floor, BBMP 18/1/18, 12th Main Veerasagara Main Road, Back Side of Akkayamma Temple, Akshaya Sree Magnus Layout, Attur, Yelahanka, Bengaluru, Karnataka – 560064, India',
-      'Email: contact@artopusindia.com\nPhone: +91 8073424401\nWebsite: https://artopusindia.com/'
     ]
   },
 
@@ -286,56 +245,24 @@ const sections: PolicySection[] = [
     number: 4,
     title: 'Return & Refund Policy',
     content: [
-      'At Sasirekha Creations, we aim to provide customers with quality products and a smooth ordering experience. Please read this policy carefully before placing an order through https://artopusindia.com/.',
+      `Policy version: ${policy?.version || 'artopus-india-2026-11-18'}`,
+      '1. Discretionary returns',
+      'Non-personalized prints and standard merchandise are eligible for discretionary returns requested within seven calendar days from actual delivery. The window runs through the end of the seventh day in India time. Original paintings and custom or personalized artworks are excluded from discretionary returns.',
+      'Eligibility is determined for the option purchased, including prints of original paintings. In mixed orders, select the items and quantities you want to return. Customers pay reverse shipping for discretionary returns.',
+      '2. Statutory complaints',
+      'Discretionary exclusions and the seven-day window do not restrict statutory consumer rights. Damaged, defective, incorrect, materially misrepresented products, and late or missing delivery can be reported separately. Applicable statutory remedies remain available for originals and custom products too.',
+      'Artopus bears applicable reverse shipping costs for damaged, defective, incorrect or materially misrepresented products. Contact Artopus to arrange the applicable remedy.',
+      '3. Cancellations',
+      policy?.operationalApproved ? 'Standard orders may be cancelled before dispatch without cancellation fees. Custom orders may be cancelled before production starts; later requests require manual review. Select individual items when only part of an order needs cancellation.' : 'Contact Artopus to confirm cancellation arrangements before purchasing custom work. Statutory rights remain available.',
+      '4. Refunds',
+      policy?.operationalApproved ? `Approved refunds are targeted for initiation within ${policy.refundInitiationBusinessDays} business days, subject to applicable legal requirements. Refunds use the original payment method. Bank or payment-provider posting times can vary.` : 'Refunds use the original payment method. Initiation timing is confirmed with the approved request, subject to applicable legal requirements.',
+      'A refund is shown as completed only after provider verification or documented evidence of a completed manual refund. Requested, approved and pending refunds are not completed refunds.',
+      'When all items are cancelled before dispatch, the order shipping charge is included once, including when cancellation requests are submitted separately. Treatment of shipping for partial cancellations, partial returns and additional statutory remedies requires case review; no unapproved fee is deducted automatically.',
+      '5. Submit and track a request',
+      'Sign in and open Returns & Grievances (/returns), select the order, purchased items and reason, and retain the request reference. Track acknowledgement, review and refund status there. For an order without recorded delivery or historical policy terms, request manual review through a grievance.',
+      policy?.operationalApproved ? `Grievances are acknowledged within ${policy.grievanceAcknowledgementHours} hours and targeted for resolution within one month, subject to applicable legal requirements.` : 'Submit a grievance to receive a reference for tracking acknowledgement and resolution. Applicable legal requirements continue to apply.',
+      'You may also contact contact@artopusindia.com or +91 8073424401. No term in this policy removes statutory rights or remedies.',
 
-      '1. No Return Policy',
-      'We do not accept returns for products purchased through our Website.',
-      'Once an order has been delivered, the product cannot be returned for a refund, exchange, or replacement, except where specifically required under applicable law.',
-
-      '2. No Exchange',
-      'Sasirekha Creations does not offer product exchanges.',
-      'Customers cannot request a different product, size, colour, design, or variant after delivery.',
-
-      '3. No Replacement',
-      'We do not provide product replacements for delivered orders.',
-
-      '4. Duplicate Transaction Refund',
-      'A refund will be considered only in the event of a duplicate transaction, where the customer’s account has been charged more than once for the same order or transaction.',
-      'The duplicate transaction will be verified against our payment and order records before a refund is approved.',
-
-      '5. Refund Processing',
-      'Once a duplicate transaction is successfully verified, the eligible refund will be processed and credited within 4-5 business days.',
-      'The refund will generally be processed to the original payment method used for the transaction.',
-      'The time taken for the refunded amount to reflect in the customer’s account may vary depending on the bank, card issuer, UPI provider, or payment gateway.',
-
-      '6. Refund Request',
-      'To report a suspected duplicate transaction, customers should contact us with:',
-      '- Order ID',
-      '- Customer name',
-      '- Registered mobile number or email address',
-      '- Transaction details',
-      '- Proof of duplicate payment, if available',
-      'Requests can be submitted to:',
-      'Email: contact@artopusindia.com\nPhone: +91 8073424401',
-
-      '7. Non-Refundable Situations',
-      'Refunds will not be provided for:',
-      '- Change of mind.',
-      '- Products that the customer does not like.',
-      '- Incorrect product selection by the customer.',
-      '- Product dissatisfaction.',
-      '- Normal product variations.',
-      '- Requests for exchange or replacement.',
-      '- Orders delivered successfully.',
-      '- Any transaction that does not qualify as a verified duplicate transaction.',
-
-      '8. Order Cancellation',
-      'Order cancellation, if permitted, will be subject to the status of the order and our applicable Terms & Conditions. Once an order is placed, it cannot be cancelled.',
-
-      '9. Contact Us',
-      'Sasirekha Creations',
-      'Second Floor, BBMP 18/1/18, 12th Main Veerasagara Main Road, Back Side of Akkayamma Temple, Akshaya Sree Magnus Layout, Attur, Yelahanka, Bengaluru, Karnataka – 560064, India',
-      'Email: contact@artopusindia.com\nPhone: +91 8073424401\nWebsite: https://artopusindia.com/'
     ]
   }
 ];
@@ -349,28 +276,27 @@ const sections: PolicySection[] = [
     };
     document.title = metaTitles[activeTab];
 
-    const targetRef = sectionRefs[activeTab];
-    if (targetRef && targetRef.current && rightPaneRef.current) {
-      const topOffset = targetRef.current.offsetTop - rightPaneRef.current.offsetTop;
+    const targetRef = sectionRefs.current[activeTab];
+    if (targetRef && rightPaneRef.current) {
+      const topOffset = targetRef.offsetTop - rightPaneRef.current.offsetTop;
       rightPaneRef.current.scrollTo({
         top: topOffset,
-        behavior: 'smooth',
+        behavior: 'auto',
       });
     }
-    setActiveSection(activeTab);
   }, [activeTab]);
 
   // Center the horizontal scroll tab for mobile
   useEffect(() => {
-    const activeTabButton = tabRefs.current[activeSection];
+    const activeTabButton = tabRefs.current[activeTab];
     if (activeTabButton) {
       activeTabButton.scrollIntoView({
-        behavior: 'smooth',
+        behavior: 'auto',
         block: 'nearest',
         inline: 'center',
       });
     }
-  }, [activeSection]);
+  }, [activeTab]);
 
   const handleTabClick = (id: 'terms' | 'privacy' | 'refund' | 'shipping') => {
     navigate(routeMap[id]);
@@ -395,13 +321,6 @@ const sections: PolicySection[] = [
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#111111] text-gray-900 dark:text-[#F3F4F6] relative overflow-hidden flex flex-col justify-center py-16 px-4 md:px-8 transition-colors duration-200">
-      {/* Decorative Large Background Font */}
-      <div className="absolute top-[10%] left-0 w-full text-center pointer-events-none select-none z-0">
-        <h1 className="text-[12vw] font-black text-gray-900/[0.02] dark:text-white/[0.03] tracking-widest uppercase">
-          Terms of Service
-        </h1>
-      </div>
-
       <div className="max-w-6xl mx-auto w-full relative z-10">
         {/* Back Button */}
         <button
@@ -414,9 +333,9 @@ const sections: PolicySection[] = [
 
         {/* Page Header */}
         <div className="text-center mb-10">
-          <h2 className="text-4xl md:text-5xl font-black tracking-tight text-gray-950 dark:text-white mb-2">
-            Terms of Service
-          </h2>
+          <h1 className="text-4xl md:text-5xl font-black tracking-tight text-gray-950 dark:text-white mb-2">
+            {{ terms: 'Terms & Conditions', privacy: 'Privacy Policy', refund: 'Returns, Refunds & Cancellations', shipping: 'Shipping Policy' }[activeTab]}
+          </h1>
           <p className="text-gray-500 dark:text-gray-400 text-sm max-w-lg mx-auto">
             Please read the conditions, return policies, and privacy terms before continuing.
           </p>
@@ -429,10 +348,11 @@ const sections: PolicySection[] = [
           <div className="lg:col-span-4 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-gray-800 pb-6 lg:pb-0 lg:pr-8">
             <div className="flex flex-row overflow-x-auto whitespace-nowrap gap-2 pb-4 lg:pb-0 lg:flex-col lg:space-y-2 scrollbar-thin scrollbar-thumb-logo-purple/35">
               {sections.map((sec) => {
-                const isActive = activeSection === sec.id;
+                const isActive = activeTab === sec.id;
                 return (
                   <button
                     key={sec.id}
+                    aria-current={isActive ? 'page' : undefined}
                     ref={(el) => { tabRefs.current[sec.id] = el; }}
                     onClick={() => handleTabClick(sec.id)}
                     className={`shrink-0 text-left px-5 py-3 lg:py-4 rounded-2xl font-bold transition-all flex items-center justify-between gap-3 group ${
@@ -476,7 +396,7 @@ const sections: PolicySection[] = [
           <div className="lg:col-span-8 flex flex-col h-[55vh] lg:h-[60vh] justify-between">
             <div
               ref={rightPaneRef}
-              className="flex-1 overflow-y-auto pr-4 space-y-12 custom-scrollbar scroll-smooth"
+              className="flex-1 overflow-y-auto pr-4 space-y-12 custom-scrollbar"
               style={{
                 scrollbarWidth: 'thin',
                 scrollbarColor: '#8b5cf6 transparent',
@@ -485,7 +405,7 @@ const sections: PolicySection[] = [
               {sections.map((sec) => (
                 <div
                   key={sec.id}
-                  ref={sectionRefs[sec.id]}
+                  ref={(element) => { sectionRefs.current[sec.id] = element; }}
                   className="space-y-4 pt-4"
                 >
                   <h3 className="text-2xl font-black text-logo-purple flex items-center gap-2">
@@ -505,7 +425,7 @@ const sections: PolicySection[] = [
             <div className="border-t border-gray-200 dark:border-gray-800 pt-6 mt-6 flex flex-col sm:flex-row gap-4 items-center justify-between">
               <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                 <CheckCircle2 className="text-logo-purple" size={16} />
-                <span>Last Updated: August 2026</span>
+                <span>Shipping and return terms: 18 November 2026</span>
               </div>
               <div className="flex gap-4 w-full sm:w-auto">
                 <button

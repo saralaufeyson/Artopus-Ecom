@@ -16,7 +16,7 @@ test('Non-admin cannot update order status', async () => {
   // Create buyer + intent
   const reg = await request(app).post('/api/auth/register').send({ name: 'Buyer3', email: 'buyer3@test.com', password: 'password123' });
   const token = reg.body.token;
-  const ci = await request(app).post('/api/payments/create-intent').set('Authorization', `Bearer ${token}`).send({ items: [{ productId: prod.body._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '1', country: 'X' } });
+  const ci = await request(app).post('/api/payments/create-intent').set('Authorization', `Bearer ${token}`).send({ items: [{ productId: prod.body._id, quantity: 1 }], shippingAddress: { street: 'A', city: 'B', state: 'C', zip: '560064', country: 'India' } });
   expect(ci.status).toBe(200);
 
   const orderId = ci.body.orderId;

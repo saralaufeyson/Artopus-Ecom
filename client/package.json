@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint:commerce": "eslint src/pages/Checkout.tsx src/pages/Returns.tsx src/pages/AdminReturns.tsx src/utils/commercePolicy.ts --max-warnings 0",
+    "lint:storefront": "eslint src/pages/Home.tsx src/pages/Shop.tsx src/components/ProductCard.tsx src/components/StoreNavbar.tsx src/components/Navbar.tsx src/components/MainLayout.tsx src/utils/catalog.ts --max-warnings 0",
+    "lint:ui": "eslint src/components/MainLayout.tsx src/components/Navbar.tsx src/components/StoreNavbar.tsx src/components/ThemeToggle.tsx src/components/Footer.tsx src/pages/AboutUs.tsx src/pages/NotFound.tsx src/pages/Policies.tsx --max-warnings 0"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^5.4.1",

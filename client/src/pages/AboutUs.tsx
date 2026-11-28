@@ -48,9 +48,9 @@ const AboutUs: React.FC = () => {
             <div className="p-6 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-100 dark:border-gray-800 flex gap-4">
               <Award className="text-logo-purple shrink-0" size={24} />
               <div>
-                <h3 className="font-bold text-lg mb-1">Certificate of Authenticity</h3>
+                <h3 className="font-bold text-lg mb-1">Artwork Details</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Every single original painting is accompanied by a signed Certificate of Authenticity ensuring its genuine hand-painted nature.
+                  View each listing for its artist, materials, dimensions and available formats. Contact Artopus if you need more information before purchase.
                 </p>
               </div>
             </div>
@@ -60,7 +60,7 @@ const AboutUs: React.FC = () => {
               <div>
                 <h3 className="font-bold text-lg mb-1">Print on Demand</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  We offer premium framed canvas prints manufactured locally in A5, A4, and A3 sizes, produced only after an order is placed.
+                  Choose from the print formats available on each artwork’s product page. Materials, dimensions and framing depend on the selected listing.
                 </p>
               </div>
             </div>
@@ -68,9 +68,9 @@ const AboutUs: React.FC = () => {
             <div className="p-6 rounded-2xl bg-gray-50 dark:bg-gray-800/40 border border-gray-100 dark:border-gray-800 flex gap-4">
               <Truck className="text-logo-purple shrink-0" size={24} />
               <div>
-                <h3 className="font-bold text-lg mb-1">Global Shipping</h3>
+                <h3 className="font-bold text-lg mb-1">Shipping in India</h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  We pack every piece securely and ship verified packages across India and to international destinations worldwide.
+                  Shipping is available within India, subject to serviceability. A fixed ₹99 charge applies once per order, inclusive of GST.
                 </p>
               </div>
             </div>

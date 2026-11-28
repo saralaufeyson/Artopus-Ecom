@@ -2,30 +2,25 @@ import { StandardCheckoutClient, Env, StandardCheckoutPayRequest } from '@phonep
 
 let clientInstance = null;
 
+export function setPhonePeClientForTests(client) {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Test-only PhonePe override');
+  clientInstance = client;
+}
+
 function getClientInstance() {
   if (!clientInstance) {
     const clientId = process.env.PHONEPE_CLIENT_ID;
-    let clientSecret = process.env.PHONEPE_CLIENT_SECRET || '';
-    let saltIndex = 1;
-
-    // Auto-extract salt key and salt index if concatenated as key###index
-    if (clientSecret.includes('###')) {
-      const parts = clientSecret.split('###');
-      clientSecret = parts[0];
-      saltIndex = parseInt(parts[1], 10) || 1;
-    } else {
-      let version = process.env.PHONEPE_CLIENT_VERSION || '1';
-      if (version.startsWith('v')) {
-        version = version.slice(1);
-      }
-      saltIndex = parseInt(version, 10) || 1;
+    const clientSecret = process.env.PHONEPE_CLIENT_SECRET;
+    const clientVersion = Number((process.env.PHONEPE_CLIENT_VERSION || '').replace(/^v/, ''));
+    if (!clientId || !clientSecret || !Number.isInteger(clientVersion) || clientVersion < 1) {
+      throw new Error('PhonePe v2 credentials are not configured');
     }
 
     // Use PHONEPE_ENV to determine environment (default to SANDBOX if not explicitly set to PRODUCTION)
     const isProduction = process.env.PHONEPE_ENV === 'PRODUCTION';
     const env = isProduction ? Env.PRODUCTION : Env.SANDBOX;
 
-    clientInstance = StandardCheckoutClient.getInstance(clientId, clientSecret, saltIndex, env);
+    clientInstance = StandardCheckoutClient.getInstance(clientId, clientSecret, clientVersion, env);
   }
   return clientInstance;
 }
@@ -45,6 +40,7 @@ export async function createPhonePePaymentUrl(payload) {
     .merchantOrderId(payload.merchantOrderId)
     .amount(payload.amount) // In paisa (e.g., total * 100)
     .redirectUrl(payload.redirectUrl)
+    .expireAfter(payload.expireAfter)
     .build();
 
   const response = await client.pay(request);
@@ -96,26 +92,26 @@ export function mapPhonePeStateToOrderStatus(payload) {
   return 'created';
 }
 
-import crypto from 'crypto';
-
 export function validatePhonePeCallback(body, headers) {
-  const response = body?.response;
-  const xVerify = headers['x-verify'] || headers['x-verify-signature'];
-  if (!response || !xVerify) return false;
-
-  let saltKey = process.env.PHONEPE_CLIENT_SECRET || '';
-  let saltIndex = process.env.PHONEPE_SALT_INDEX || '1';
-
-  if (saltKey.includes('###')) {
-    const parts = saltKey.split('###');
-    saltKey = parts[0];
-    saltIndex = parts[1];
+  const username = process.env.PHONEPE_CALLBACK_USERNAME;
+  const password = process.env.PHONEPE_CALLBACK_PASSWORD;
+  if (!username || !password) {
+    const error = new Error('PhonePe callback credentials are not configured');
+    error.statusCode = 503;
+    throw error;
   }
+  // Keep the original JSON string for the installed v2 SDK's authentication/parser.
+  const responseBody = Buffer.isBuffer(body) ? body.toString('utf8') : body;
+  if (typeof responseBody !== 'string' || !headers.authorization) {
+    const error = new Error('Invalid PhonePe callback');
+    error.statusCode = 400;
+    throw error;
+  }
+  return getClientInstance().validateCallback(
+    username, password, headers.authorization, responseBody,
+  );
+}
 
-  const hash = crypto.createHash('sha256')
-    .update(response + saltKey)
-    .digest('hex');
-
-  const expected = `${hash}###${saltIndex}`;
-  return xVerify === expected;
+export async function fetchPhonePeRefundStatus(merchantRefundId) {
+  return getClientInstance().getRefundStatus(merchantRefundId);
 }

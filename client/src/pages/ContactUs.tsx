@@ -1,9 +1,11 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCommercePolicy } from '../utils/commercePolicy';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Mail, Phone, MapPin, Clock, Building2 } from 'lucide-react';
 
 const ContactUs: React.FC = () => {
   const navigate = useNavigate();
+  const policy = useCommercePolicy();
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 py-16 px-4 md:px-8">
@@ -25,6 +27,7 @@ const ContactUs: React.FC = () => {
           </p>
         </div>
 
+        <section className="checkout-card mb-8 space-y-3"><h2 className="text-xl font-bold">Grievance support</h2><p><Link to="/returns" className="underline">Submit and track a return, cancellation or grievance</Link>. Sign in to retain a request reference and view acknowledgement, resolution and refund progress.</p><p>{policy?.operationalApproved ? `Acknowledgement within ${policy.grievanceAcknowledgementHours} hours; resolution target within one month, subject to applicable legal requirements.` : 'Track acknowledgement and resolution using your request reference, or contact Artopus for assistance. Applicable legal requirements continue to apply.'}</p><p>You may also email contact@artopusindia.com with your order or request reference. Statutory complaints are not limited by the discretionary return window or category.</p></section>
         {/* Content Box */}
         <div className="bg-white dark:bg-gray-900 rounded-[2rem] border border-gray-150 dark:border-gray-850 p-8 md:p-12 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-10">
           
@@ -44,7 +47,7 @@ const ContactUs: React.FC = () => {
             <div className="flex gap-4 items-start">
               <MapPin className="text-logo-purple shrink-0 mt-1" size={20} />
               <div>
-                <p className="text-xs text-gray-400 font-bold uppercase tracking-wider">Registered Address</p>
+                <p className="text-xs text-gray-400 font-bold uppercase tracking-wider">Contact Address</p>
                 <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
                   No. 18, 12th Main,<br />
                   Veera Sagara Main Road,<br />
@@ -95,7 +98,7 @@ const ContactUs: React.FC = () => {
                 Have a question regarding shipping timelines, returns, or order tracking? You can review our Policy sections below or write directly to our helpdesk.
               </p>
               <p className="text-xs text-gray-500">
-                We generally acknowledge receipt of inquiries within 24 to 48 business hours.
+                Track grievance acknowledgement and resolution using your request reference.
               </p>
             </div>
             <div className="border-t border-gray-200 dark:border-gray-700/60 pt-4 mt-6">
